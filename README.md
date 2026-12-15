@@ -42,7 +42,7 @@ pnpm db:migrate             # creates the database accounts and tables
 pnpm dev                    # API on http://localhost:4000/api/v1, web on http://localhost:3000
 ```
 
-Check that the API is healthy: open http://localhost:4000/api/v1/health. It reports `"database": "up"`.
+Check that the API is healthy: open http://localhost:4000/api/v1/health. It reports `"database": "up"` and `"redis": "up"`.
 
 ## Commands
 
@@ -68,13 +68,13 @@ Check that the API is healthy: open http://localhost:4000/api/v1/health. It repo
 
 ## API conventions
 
-- Every route starts with `/api/v1`.
-- Every response carries an `x-request-id` header.
-- Every error uses one format:
+- Every route starts with `/api/v1`, every response carries an `x-request-id` header, and every error uses one format.
+- Interactive API documentation: http://localhost:4000/api/docs (not served in production).
+- The full rules for routes, errors, pagination, dates and money are in [docs/api-guidelines.md](docs/api-guidelines.md).
 
-```json
-{ "error": { "code": "VALIDATION_FAILED", "message": "Request validation failed", "details": [{ "field": "name", "message": "..." }], "requestId": "..." } }
-```
+## Cache
+
+Redis caches data that is read often. Use `CacheService` and never the Redis client directly: its keys always start with `tenant:{tenantId}:`, so one tenant cannot read another's cache. If Redis is down the API keeps working from the database.
 
 ## Branches
 

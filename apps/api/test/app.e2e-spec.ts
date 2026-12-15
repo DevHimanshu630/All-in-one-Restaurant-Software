@@ -3,9 +3,10 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { z } from 'zod';
+import { CacheModule } from '../src/cache/cache.module.js';
 import { ConfigModule } from '../src/config/config.module.js';
 import { DatabaseModule } from '../src/database/database.module.js';
-import { configureApp } from '../src/configure-app.js';
+import { configureApp, initApp } from '../src/configure-app.js';
 import { HealthModule } from '../src/health/health.module.js';
 
 const createSchema = z.object({
@@ -31,12 +32,12 @@ describe('API base behaviour (e2e)', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule, DatabaseModule, HealthModule],
+      imports: [ConfigModule, DatabaseModule, CacheModule, HealthModule],
       controllers: [SampleController],
     }).compile();
     app = moduleRef.createNestApplication();
     configureApp(app);
-    await app.init();
+    await initApp(app);
   });
 
   afterAll(async () => {
@@ -47,7 +48,7 @@ describe('API base behaviour (e2e)', () => {
     const res = await request(app.getHttpServer()).get('/api/v1/health');
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('ok');
-    expect(res.body.checks.database).toBe('up');
+    expect(res.body.checks).toEqual({ database: 'up', redis: 'up' });
     expect(res.headers['x-request-id']).toBeTruthy();
   });
 
@@ -77,6 +78,13 @@ describe('API base behaviour (e2e)', () => {
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('NOT_FOUND');
     expect(res.body.error.requestId).toBeTruthy();
+  });
+
+  it('returns 404 in the standard format outside the /api/v1 prefix too', async () => {
+    const res = await request(app.getHttpServer()).get('/nope');
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
+    expect(res.body.error.requestId).toBe(res.headers['x-request-id']);
   });
 
   it('hides internal error text on unexpected failures', async () => {
