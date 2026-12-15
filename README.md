@@ -36,10 +36,13 @@ docs/         Architecture and decision notes
 ```bash
 git clone <repository-url> rms && cd rms
 pnpm install
-cp .env.example .env        # then edit the values
+cp .env.example .env        # then change the passwords
 pnpm infra:up               # PostgreSQL on 5432, Redis on 6379
-pnpm dev                    # API on http://localhost:4000, web on http://localhost:3000
+pnpm db:migrate             # creates the database accounts and tables
+pnpm dev                    # API on http://localhost:4000/api/v1, web on http://localhost:3000
 ```
+
+Check that the API is healthy: open http://localhost:4000/api/v1/health. It reports `"database": "up"`.
 
 ## Commands
 
@@ -48,9 +51,30 @@ pnpm dev                    # API on http://localhost:4000, web on http://localh
 | `pnpm dev` | Run API and web together in watch mode |
 | `pnpm dev:api` / `pnpm dev:web` | Run one app |
 | `pnpm build` | Build every app |
-| `pnpm test` | Run all tests |
+| `pnpm test` | Run unit tests |
+| `pnpm --filter api test:e2e` | Run API integration tests (needs the database running and migrated) |
 | `pnpm lint` | Lint every app |
 | `pnpm infra:up` / `pnpm infra:down` | Start or stop local PostgreSQL and Redis |
+| `pnpm db:migrate` | Run every pending database migration |
+| `pnpm db:rollback` | Undo the last migration |
+| `pnpm db:status` | List migrations and whether they ran |
+| `pnpm --filter api db:create <name>` | Create a new empty migration file |
+
+## Database
+
+- Migrations live in `apps/api/src/database/migrations`, numbered in order. Each has an `up` and a `down`.
+- The API uses three database accounts, all set in `.env`: an owner that only runs migrations, an app account for tenant requests, and a platform account for super admin code. `pnpm db:migrate` creates the last two.
+- Every table that holds restaurant data must have a `tenant_id` column and row-level security. An automated test fails if a table is missing either. Read [docs/architecture/multi-tenancy.md](docs/architecture/multi-tenancy.md) before adding a table.
+
+## API conventions
+
+- Every route starts with `/api/v1`.
+- Every response carries an `x-request-id` header.
+- Every error uses one format:
+
+```json
+{ "error": { "code": "VALIDATION_FAILED", "message": "Request validation failed", "details": [{ "field": "name", "message": "..." }], "requestId": "..." } }
+```
 
 ## Branches
 

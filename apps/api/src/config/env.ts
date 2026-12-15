@@ -1,11 +1,17 @@
 import { z } from 'zod';
 
+const postgresUrl = z.url({ protocol: /^postgres(ql)?$/ });
+
 const envSchema = z.object({
   NODE_ENV: z
     .enum(['development', 'test', 'staging', 'production'])
     .default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  // App role: row-level security applies. Used for all tenant requests.
+  DATABASE_URL: postgresUrl,
+  // Platform role: bypasses row-level security. Platform code paths only.
+  DATABASE_PLATFORM_URL: postgresUrl,
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
 });
 

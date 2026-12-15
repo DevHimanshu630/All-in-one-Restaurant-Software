@@ -6,6 +6,7 @@ export default defineConfig({
   resolve: { tsconfigPaths: true },
   test: {
     globals: true,
+    setupFiles: ['./src/config/load-env.ts'],
     root: './',
     include: ['**/*.spec.ts'],
   },

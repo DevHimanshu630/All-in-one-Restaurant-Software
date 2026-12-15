@@ -4,6 +4,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { z } from 'zod';
 import { ConfigModule } from '../src/config/config.module.js';
+import { DatabaseModule } from '../src/database/database.module.js';
 import { configureApp } from '../src/configure-app.js';
 import { HealthModule } from '../src/health/health.module.js';
 
@@ -29,10 +30,8 @@ describe('API base behaviour (e2e)', () => {
   let app: INestApplication<App>;
 
   beforeAll(async () => {
-    process.env.DATABASE_URL ??= 'postgresql://rms:x@localhost:5432/rms_dev';
-    process.env.REDIS_URL ??= 'redis://localhost:6379';
     const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule, HealthModule],
+      imports: [ConfigModule, DatabaseModule, HealthModule],
       controllers: [SampleController],
     }).compile();
     app = moduleRef.createNestApplication();
@@ -48,6 +47,7 @@ describe('API base behaviour (e2e)', () => {
     const res = await request(app.getHttpServer()).get('/api/v1/health');
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('ok');
+    expect(res.body.checks.database).toBe('up');
     expect(res.headers['x-request-id']).toBeTruthy();
   });
 

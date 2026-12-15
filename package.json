@@ -15,6 +15,9 @@
     "lint": "pnpm -r run lint",
     "test": "pnpm -r --if-present run test",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
-    "infra:down": "docker compose -f infra/docker-compose.yml down"
+    "infra:down": "docker compose -f infra/docker-compose.yml down",
+    "db:migrate": "pnpm --filter api run db:migrate",
+    "db:rollback": "pnpm --filter api run db:rollback",
+    "db:status": "pnpm --filter api run db:status"
   }
 }
