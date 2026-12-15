@@ -52,6 +52,7 @@ jobs:
       DATABASE_URL: postgresql://rms_app:ci_app@localhost:5432/rms_ci
       DATABASE_PLATFORM_URL: postgresql://rms_platform:ci_platform@localhost:5432/rms_ci
       REDIS_URL: redis://localhost:6379
+      NEXT_PUBLIC_API_URL: http://localhost:4000
 
     steps:
       - uses: actions/checkout@v4

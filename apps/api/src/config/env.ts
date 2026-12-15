@@ -13,6 +13,16 @@ const envSchema = z.object({
   DATABASE_PLATFORM_URL: postgresUrl,
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  // Web addresses allowed to call the API from a browser, separated by commas.
+  CORS_ORIGINS: z
+    .string()
+    .default('http://localhost:3000')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((origin) => origin.trim().replace(/\/+$/, ''))
+        .filter(Boolean),
+    ),
 });
 
 export type Env = z.infer<typeof envSchema>;
