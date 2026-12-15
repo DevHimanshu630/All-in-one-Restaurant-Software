@@ -96,6 +96,23 @@ describe('API base behaviour (e2e)', () => {
     expect(JSON.stringify(res.body)).not.toContain('hunter2');
   });
 
+  it('allows browser calls from the configured web address only', async () => {
+    const allowed = await request(app.getHttpServer())
+      .get('/api/v1/health')
+      .set('Origin', 'http://localhost:3000');
+    expect(allowed.headers['access-control-allow-origin']).toBe(
+      'http://localhost:3000',
+    );
+    expect(allowed.headers['access-control-expose-headers']).toContain(
+      'x-request-id',
+    );
+
+    const other = await request(app.getHttpServer())
+      .get('/api/v1/health')
+      .set('Origin', 'https://evil.example');
+    expect(other.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
   it('reuses a request id sent by the caller', async () => {
     const res = await request(app.getHttpServer())
       .get('/api/v1/health')

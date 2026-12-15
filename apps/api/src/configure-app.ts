@@ -10,6 +10,7 @@ import {
   requestIdMiddleware,
 } from './common/request-id.middleware.js';
 import { ValidationException } from './common/validation.exception.js';
+import { ENV, type Env } from './config/env.js';
 
 export const API_PREFIX = 'api/v1';
 
@@ -20,6 +21,13 @@ export const API_PREFIX = 'api/v1';
 export function configureApp(app: INestApplication): void {
   app.setGlobalPrefix(API_PREFIX);
   app.use(requestIdMiddleware);
+  // Browsers may call the API only from the web addresses listed in
+  // CORS_ORIGINS. Other sites get no CORS headers, so their scripts are blocked.
+  app.enableCors({
+    origin: app.get<Env>(ENV).CORS_ORIGINS,
+    credentials: true,
+    exposedHeaders: [REQUEST_ID_HEADER],
+  });
   app.useGlobalPipes(
     new StandardSchemaValidationPipe({
       exceptionFactory: (issues) => new ValidationException(issues),

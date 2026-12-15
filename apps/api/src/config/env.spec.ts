@@ -14,6 +14,16 @@ describe('parseEnv', () => {
     expect(env.NODE_ENV).toBe('development');
   });
 
+  it('reads CORS_ORIGINS as a list', () => {
+    expect(parseEnv(valid).CORS_ORIGINS).toEqual(['http://localhost:3000']);
+    expect(
+      parseEnv({
+        ...valid,
+        CORS_ORIGINS: 'https://a.example/, https://b.example',
+      }).CORS_ORIGINS,
+    ).toEqual(['https://a.example', 'https://b.example']);
+  });
+
   it('converts PORT to a number', () => {
     expect(parseEnv({ ...valid, PORT: '5000' }).PORT).toBe(5000);
   });

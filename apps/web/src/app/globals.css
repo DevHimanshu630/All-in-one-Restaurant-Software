@@ -1,26 +1,37 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
+/*
+ * Design tokens. Components use these names (bg-surface, text-muted,
+ * bg-brand …), never raw colours, so the look can change in one place.
+ */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-canvas: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-line: #e3e6ea;
+  --color-ink: #16191d;
+  --color-muted: #5f6873;
+
+  --color-brand: #c2410c;
+  --color-brand-strong: #9a3412;
+  --color-brand-soft: #fff1e8;
+  --color-on-brand: #ffffff;
+
+  --color-success: #15803d;
+  --color-success-soft: #e8f6ec;
+  --color-danger: #b91c1c;
+  --color-danger-soft: #fdecec;
+  --color-warning: #a16207;
+  --color-warning-soft: #fdf5d8;
+
+  --radius-control: 0.5rem;
+  --radius-card: 0.75rem;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans), system-ui, sans-serif;
 }
