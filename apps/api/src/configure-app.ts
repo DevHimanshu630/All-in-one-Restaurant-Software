@@ -2,8 +2,13 @@ import {
   type INestApplication,
   StandardSchemaValidationPipe,
 } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { AllExceptionsFilter } from './common/all-exceptions.filter.js';
-import { requestIdMiddleware } from './common/request-id.middleware.js';
+import type { ApiErrorBody } from './common/api-error.js';
+import {
+  REQUEST_ID_HEADER,
+  requestIdMiddleware,
+} from './common/request-id.middleware.js';
 import { ValidationException } from './common/validation.exception.js';
 
 export const API_PREFIX = 'api/v1';
@@ -22,4 +27,26 @@ export function configureApp(app: INestApplication): void {
   );
   app.useGlobalFilters(new AllExceptionsFilter());
   app.enableShutdownHooks();
+}
+
+/**
+ * Finishes start-up. Call it instead of `app.init()`.
+ *
+ * Nest answers unknown routes under /api/v1 through the exception filter, but
+ * a path outside the prefix (for example /nope) would get Express's default
+ * HTML page. This last handler keeps every 404 in the standard error format.
+ * It must be registered after the routes, which is why it runs after init.
+ */
+export async function initApp(app: INestApplication): Promise<void> {
+  await app.init();
+  app.use((req: Request, res: Response) => {
+    const body: ApiErrorBody = {
+      error: {
+        code: 'NOT_FOUND',
+        message: `Cannot ${req.method} ${req.path}`,
+        requestId: String(req.headers[REQUEST_ID_HEADER] ?? ''),
+      },
+    };
+    res.status(404).json(body);
+  });
 }

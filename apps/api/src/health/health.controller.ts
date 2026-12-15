@@ -1,19 +1,31 @@
 import { Controller, Get, Inject, Res } from '@nestjs/common';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { z } from 'zod';
 import { type Kysely, sql } from 'kysely';
 import { CacheService } from '../cache/cache.service.js';
 import { APP_DB } from '../database/database.constants.js';
 import type { Database } from '../database/types.js';
 
-type CheckStatus = 'up' | 'down';
+const checkStatus = z.enum(['up', 'down']);
+type CheckStatus = z.infer<typeof checkStatus>;
 
-export interface HealthResponse {
-  status: 'ok' | 'error';
-  uptimeSeconds: number;
-  timestamp: string;
-  checks: { database: CheckStatus; redis: CheckStatus };
-}
+export const healthResponseSchema = z.object({
+  status: z.enum(['ok', 'error']),
+  uptimeSeconds: z.number().int(),
+  timestamp: z.iso.datetime(),
+  checks: z.object({ database: checkStatus, redis: checkStatus }),
+});
+export type HealthResponse = z.infer<typeof healthResponseSchema>;
 
+const HEALTHY_EXAMPLE: HealthResponse = {
+  status: 'ok',
+  uptimeSeconds: 3600,
+  timestamp: '2026-12-15T08:30:00.000Z',
+  checks: { database: 'up', redis: 'up' },
+};
+
+@ApiTags('Health')
 @Controller('health')
 export class HealthController {
   constructor(
@@ -22,6 +34,27 @@ export class HealthController {
   ) {}
 
   @Get()
+  @ApiOperation({
+    summary: 'Check that the API, database and Redis are working',
+    description:
+      'Needs no sign-in. Used by uptime monitors and load balancers.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Everything is up.',
+    standardSchema: healthResponseSchema,
+    example: HEALTHY_EXAMPLE,
+  })
+  @ApiResponse({
+    status: 503,
+    description: 'The database or Redis is down.',
+    standardSchema: healthResponseSchema,
+    example: {
+      ...HEALTHY_EXAMPLE,
+      status: 'error',
+      checks: { database: 'up', redis: 'down' },
+    },
+  })
   async check(
     @Res({ passthrough: true }) res: Response,
   ): Promise<HealthResponse> {
