@@ -11,6 +11,7 @@ import {
 } from './common/request-id.middleware.js';
 import { ValidationException } from './common/validation.exception.js';
 import { ENV, type Env } from './config/env.js';
+import { requestLoggerMiddleware } from './logging/request-logger.middleware.js';
 
 export const API_PREFIX = 'api/v1';
 
@@ -21,6 +22,7 @@ export const API_PREFIX = 'api/v1';
 export function configureApp(app: INestApplication): void {
   app.setGlobalPrefix(API_PREFIX);
   app.use(requestIdMiddleware);
+  app.use(requestLoggerMiddleware);
   // Browsers may call the API only from the web addresses listed in
   // CORS_ORIGINS. Other sites get no CORS headers, so their scripts are blocked.
   app.enableCors({

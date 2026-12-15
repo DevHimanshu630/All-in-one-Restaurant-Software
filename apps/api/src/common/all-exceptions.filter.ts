@@ -7,7 +7,10 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { TenantContext } from '../database/tenant-context.js';
+import { RequestContext } from '../logging/request-context.js';
 import { type ApiErrorBody, ERROR_CODES } from './api-error.js';
+import { reportError } from './error-reporter.js';
 import { REQUEST_ID_HEADER } from './request-id.middleware.js';
 import { ValidationException } from './validation.exception.js';
 
@@ -21,6 +24,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const req = http.getRequest<Request>();
     const res = http.getResponse<Response>();
     const requestId = String(req.headers[REQUEST_ID_HEADER] ?? '');
+    const path = req.originalUrl.split('?')[0];
 
     const status =
       exception instanceof HttpException
@@ -45,10 +49,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
     }
 
     if (status >= 500) {
+      // The logger adds the request id and tenant id to this line by itself.
       this.logger.error(
-        `${req.method} ${req.originalUrl} failed [${requestId}]`,
+        { message: 'Unhandled error', method: req.method, path },
         exception instanceof Error ? exception.stack : String(exception),
       );
+      reportError(exception, {
+        requestId,
+        tenantId: TenantContext.get(),
+        userId: RequestContext.get()?.userId,
+        method: req.method,
+        path,
+      });
     }
 
     res.status(status).json(body);

@@ -3,16 +3,17 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { setupApiDocs } from './api-docs.js';
 import { AppModule, ObserveInstrument } from './app.module.js';
-import { ENV, type Env, InvalidEnvError, parseEnv } from './config/env.js';
+import { type Env, InvalidEnvError, parseEnv } from './config/env.js';
 import { configureApp, initApp } from './configure-app.js';
+import { JsonLogger } from './logging/json-logger.js';
 
-async function bootstrap() {
+async function bootstrap(env: Env) {
   const app = await NestFactory.create(AppModule, {
+    logger: new JsonLogger({ level: env.LOG_LEVEL, format: env.LOG_FORMAT }),
     instrument: ObserveInstrument,
     abortOnError: false,
   });
   configureApp(app);
-  const env = app.get<Env>(ENV);
   const docs = setupApiDocs(app, env);
   await initApp(app);
   await app.listen(env.PORT);
@@ -25,12 +26,18 @@ async function bootstrap() {
 
 try {
   // Check the environment before Nest starts, so a problem is one clear message.
-  parseEnv();
-  await bootstrap();
+  await bootstrap(parseEnv());
 } catch (error) {
-  // A missing or invalid variable should read as one clear message, not a stack trace.
-  console.error(
-    error instanceof InvalidEnvError ? `\n${error.message}\n` : error,
-  );
+  // Start-up problems should read as one clear message, not a stack trace.
+  if (error instanceof InvalidEnvError) {
+    console.error(`\n${error.message}\n`);
+  } else if ((error as { code?: string }).code === 'EADDRINUSE') {
+    console.error(
+      `\nPort ${(error as { port?: number }).port} is already in use. ` +
+        'Another copy of the API is probably running (for example "pnpm dev" in another terminal). Stop it, or set a different PORT in .env.\n',
+    );
+  } else {
+    console.error(error);
+  }
   process.exit(1);
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
+import { RequestContext } from '../logging/request-context.js';
 
 export const REQUEST_ID_HEADER = 'x-request-id';
 
@@ -18,5 +19,6 @@ export function requestIdMiddleware(
   const id = incoming && SAFE_ID.test(incoming) ? incoming : randomUUID();
   req.headers[REQUEST_ID_HEADER] = id;
   res.setHeader(REQUEST_ID_HEADER, id);
-  next();
+  // Everything that runs for this request can now read its id (see the logger).
+  RequestContext.run({ requestId: id }, next);
 }

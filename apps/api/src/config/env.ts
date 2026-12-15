@@ -7,6 +7,11 @@ const envSchema = z.object({
     .enum(['development', 'test', 'staging', 'production'])
     .default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  LOG_LEVEL: z
+    .enum(['debug', 'info', 'warn', 'error', 'fatal'])
+    .default('info'),
+  // json: one JSON object per line, for servers. pretty: easier to read locally.
+  LOG_FORMAT: z.enum(['json', 'pretty']).default('json'),
   // App role: row-level security applies. Used for all tenant requests.
   DATABASE_URL: postgresUrl,
   // Platform role: bypasses row-level security. Platform code paths only.

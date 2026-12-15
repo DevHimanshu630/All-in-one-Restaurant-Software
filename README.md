@@ -79,6 +79,17 @@ Check that the API is healthy: open http://localhost:4000/api/v1/health. It repo
 - Colours, radius and fonts are design tokens in `apps/web/src/app/globals.css`. Use the token classes (`bg-surface`, `text-muted`, `bg-brand`) and the components in `apps/web/src/components/ui`, not raw colours.
 - Only variables that start with `NEXT_PUBLIC_` reach the web app, and everything in them is visible in the browser. Never put a secret in one.
 
+## Logs
+
+- The API writes one JSON object per line: `time`, `level`, `message`, and the `requestId`, `tenantId` and `userId` when they are known. Set `LOG_FORMAT=pretty` in `.env` for easier reading on your own machine.
+- Use the Nest logger: `new Logger('Billing').log('Bill saved')`. To add fields pass an object: `logger.log({ message: 'Bill saved', billId })`.
+- Never log passwords, tokens, OTPs or card data. The logger masks the common cases as a safety net, but it cannot catch everything.
+- To find everything that happened in one request, search the logs for its request ID. Users see that ID on error screens.
+
+## Environments
+
+Development, staging and production each use their own configuration, database and Redis. See [docs/environments.md](docs/environments.md).
+
 ## Cache
 
 Redis caches data that is read often. Use `CacheService` and never the Redis client directly: its keys always start with `tenant:{tenantId}:`, so one tenant cannot read another's cache. If Redis is down the API keeps working from the database.
