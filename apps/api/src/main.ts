@@ -6,8 +6,10 @@ import { AppModule, ObserveInstrument } from './app.module.js';
 import { type Env, InvalidEnvError, parseEnv } from './config/env.js';
 import { configureApp, initApp } from './configure-app.js';
 import { JsonLogger } from './logging/json-logger.js';
+import { setupSentry } from './logging/sentry.js';
 
 async function bootstrap(env: Env) {
+  const errorTracking = setupSentry(env);
   const app = await NestFactory.create(AppModule, {
     logger: new JsonLogger({ level: env.LOG_LEVEL, format: env.LOG_FORMAT }),
     instrument: ObserveInstrument,
@@ -22,6 +24,11 @@ async function bootstrap(env: Env) {
     `API listening on http://localhost:${env.PORT}/api/v1 (${env.NODE_ENV})`,
   );
   if (docs) logger.log(`API docs at http://localhost:${env.PORT}/api/docs`);
+  logger.log(
+    errorTracking
+      ? 'Error tracking: Sentry is on'
+      : 'Error tracking: off (SENTRY_DSN is not set)',
+  );
 }
 
 try {

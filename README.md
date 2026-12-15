@@ -86,6 +86,14 @@ Check that the API is healthy: open http://localhost:4000/api/v1/health. It repo
 - Never log passwords, tokens, OTPs or card data. The logger masks the common cases as a safety net, but it cannot catch everything.
 - To find everything that happened in one request, search the logs for its request ID. Users see that ID on error screens.
 
+## Error tracking
+
+Unexpected errors go to Sentry when the keys are set in `.env`: `SENTRY_DSN` for the API and `NEXT_PUBLIC_SENTRY_DSN` for the web app. With the keys empty nothing is sent and errors are only logged.
+
+- Every API error in Sentry carries a `request_id` tag. It is the same ID as in the logs and the one a user sees on an error screen, so one search finds all three.
+- A `tenant_id` tag shows which restaurant was affected. Names, emails, request bodies and headers are not sent, and passwords and tokens in error text are masked.
+- Only failures (status 500 and above) are reported. Validation errors and "not found" are normal and are not.
+
 ## Environments
 
 Development, staging and production each use their own configuration, database and Redis. See [docs/environments.md](docs/environments.md).

@@ -35,6 +35,11 @@ Every variable is listed with a placeholder in `.env.example`. The API refuses t
 | `DATABASE_PLATFORM_URL` | API | Platform account for super admin code |
 | `REDIS_URL` | API | Redis address |
 | `NEXT_PUBLIC_API_URL` | Web | Address of the API. Visible in the browser, so never a secret |
+| `NEXT_PUBLIC_APP_ENV` | Web | Environment name shown in error reports |
+| `SENTRY_DSN` | API | Sentry key of the API project. Empty turns error tracking off |
+| `NEXT_PUBLIC_SENTRY_DSN` | Web | Sentry key of the web project. Visible in the browser; it can only send errors |
+| `SENTRY_ORG`, `SENTRY_PROJECT` | Web build | Sentry organisation and web project names |
+| `SENTRY_AUTH_TOKEN` | Web build, CI only | Secret. Uploads source maps so stack traces are readable. Never in `.env.example` or Git |
 
 ## What differs per environment
 
