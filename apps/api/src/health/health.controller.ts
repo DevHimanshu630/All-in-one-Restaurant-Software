@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { type Kysely, sql } from 'kysely';
 import { CacheService } from '../cache/cache.service.js';
+import { ENV, type Env } from '../config/env.js';
 import { APP_DB } from '../database/database.constants.js';
 import type { Database } from '../database/types.js';
 
@@ -12,6 +13,7 @@ type CheckStatus = z.infer<typeof checkStatus>;
 
 export const healthResponseSchema = z.object({
   status: z.enum(['ok', 'error']),
+  environment: z.enum(['development', 'test', 'staging', 'production']),
   uptimeSeconds: z.number().int(),
   timestamp: z.iso.datetime(),
   checks: z.object({ database: checkStatus, redis: checkStatus }),
@@ -20,6 +22,7 @@ export type HealthResponse = z.infer<typeof healthResponseSchema>;
 
 const HEALTHY_EXAMPLE: HealthResponse = {
   status: 'ok',
+  environment: 'production',
   uptimeSeconds: 3600,
   timestamp: '2026-12-15T08:30:00.000Z',
   checks: { database: 'up', redis: 'up' },
@@ -31,6 +34,7 @@ export class HealthController {
   constructor(
     @Inject(APP_DB) private readonly db: Kysely<Database>,
     private readonly cache: CacheService,
+    @Inject(ENV) private readonly env: Env,
   ) {}
 
   @Get()
@@ -67,6 +71,7 @@ export class HealthController {
     if (!healthy) res.status(503);
     return {
       status: healthy ? 'ok' : 'error',
+      environment: this.env.NODE_ENV,
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
       checks: { database, redis },
