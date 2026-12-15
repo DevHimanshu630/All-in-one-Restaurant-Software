@@ -1,0 +1,82 @@
+# Checks every change before it is merged: lint, build, unit tests, then
+# integration tests against real PostgreSQL and Redis. Jira: RMS-13.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, staging, develop]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Lint, build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: rms
+          POSTGRES_PASSWORD: ci_owner
+          POSTGRES_DB: rms_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rms -d rms_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    # Not secrets: these accounts exist only inside the throwaway database
+    # that this job creates and destroys. Real credentials go in GitHub secrets.
+    env:
+      NODE_ENV: test
+      DATABASE_MIGRATION_URL: postgresql://rms:ci_owner@localhost:5432/rms_ci
+      DATABASE_URL: postgresql://rms_app:ci_app@localhost:5432/rms_ci
+      DATABASE_PLATFORM_URL: postgresql://rms_platform:ci_platform@localhost:5432/rms_ci
+      REDIS_URL: redis://localhost:6379
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Build
+        run: pnpm build
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Run database migrations
+        run: pnpm db:migrate
+
+      - name: Integration tests
+        run: pnpm --filter api test:e2e
