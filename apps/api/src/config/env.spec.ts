@@ -2,6 +2,8 @@ import { InvalidEnvError, parseEnv } from './env.js';
 
 const valid = {
   DATABASE_URL: 'postgresql://rms:secret@localhost:5432/rms_dev',
+  DATABASE_PLATFORM_URL:
+    'postgresql://rms_platform:secret@localhost:5432/rms_dev',
   REDIS_URL: 'redis://localhost:6379',
 };
 
