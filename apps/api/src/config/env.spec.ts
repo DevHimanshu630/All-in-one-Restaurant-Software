@@ -1,0 +1,30 @@
+import { InvalidEnvError, parseEnv } from './env.js';
+
+const valid = {
+  DATABASE_URL: 'postgresql://rms:secret@localhost:5432/rms_dev',
+  REDIS_URL: 'redis://localhost:6379',
+};
+
+describe('parseEnv', () => {
+  it('applies defaults for optional variables', () => {
+    const env = parseEnv(valid);
+    expect(env.PORT).toBe(4000);
+    expect(env.NODE_ENV).toBe('development');
+  });
+
+  it('converts PORT to a number', () => {
+    expect(parseEnv({ ...valid, PORT: '5000' }).PORT).toBe(5000);
+  });
+
+  it('names every missing required variable', () => {
+    expect(() => parseEnv({})).toThrow(InvalidEnvError);
+    expect(() => parseEnv({})).toThrow(/DATABASE_URL/);
+    expect(() => parseEnv({})).toThrow(/REDIS_URL/);
+  });
+
+  it('rejects a database URL with the wrong protocol', () => {
+    expect(() =>
+      parseEnv({ ...valid, DATABASE_URL: 'mysql://localhost/rms' }),
+    ).toThrow(/DATABASE_URL/);
+  });
+});

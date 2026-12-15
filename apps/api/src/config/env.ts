@@ -1,0 +1,35 @@
+import { z } from 'zod';
+
+const envSchema = z.object({
+  NODE_ENV: z
+    .enum(['development', 'test', 'staging', 'production'])
+    .default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+/** Injection token for the validated environment. */
+export const ENV = Symbol('ENV');
+
+export class InvalidEnvError extends Error {}
+
+/**
+ * Validates the environment. Throws one readable error that lists every
+ * missing or invalid variable, so the app refuses to start half-configured.
+ */
+export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
+  const result = envSchema.safeParse(source);
+  if (!result.success) {
+    const lines = result.error.issues.map(
+      (issue) => `  - ${issue.path.join('.')}: ${issue.message}`,
+    );
+    throw new InvalidEnvError(
+      `Invalid environment configuration:\n${lines.join('\n')}\n` +
+        'Copy .env.example to .env in the repository root and fill in the values.',
+    );
+  }
+  return result.data;
+}
