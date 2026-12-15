@@ -12,6 +12,11 @@ const envSchema = z.object({
     .default('info'),
   // json: one JSON object per line, for servers. pretty: easier to read locally.
   LOG_FORMAT: z.enum(['json', 'pretty']).default('json'),
+  // Error tracking. Leave empty to keep it off (errors are still logged).
+  SENTRY_DSN: z
+    .union([z.literal(''), z.url({ protocol: /^https?$/ })])
+    .optional()
+    .transform((value) => value || undefined),
   // App role: row-level security applies. Used for all tenant requests.
   DATABASE_URL: postgresUrl,
   // Platform role: bypasses row-level security. Platform code paths only.
