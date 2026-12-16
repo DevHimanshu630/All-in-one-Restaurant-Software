@@ -44,6 +44,8 @@ export const sessionUserSchema = z.object({
   permissions: z.array(z.string()),
   /** True while the user still has the temporary password they were given. */
   mustChangePassword: z.boolean(),
+  /** False while an email address is waiting to be confirmed. */
+  emailVerified: z.boolean(),
 });
 export type SessionUser = z.infer<typeof sessionUserSchema>;
 
@@ -58,6 +60,7 @@ export const SESSION_USER_EXAMPLE: SessionUser = {
   tenant: { id: '3f0c2a1e-9b7d-4c6a-8e5f-1a2b3c4d5e6f', name: 'Spice Garden' },
   permissions: ['dashboard.view', 'billing.use'],
   mustChangePassword: false,
+  emailVerified: true,
 };
 
 export const changePasswordSchema = z.object({
@@ -69,3 +72,21 @@ export const changePasswordSchema = z.object({
   newPassword: z.string().max(PASSWORD_MAX_LENGTH * 4),
 });
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+export const forgotPasswordSchema = z.object({ email: emailSchema });
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+
+const token = z
+  .string()
+  .min(20, { error: 'The link is not complete.' })
+  .max(200);
+
+export const tokenSchema = z.object({ token });
+export type TokenInput = z.infer<typeof tokenSchema>;
+
+export const resetPasswordSchema = z.object({
+  token,
+  // Length and strength are checked in the service.
+  newPassword: z.string().max(PASSWORD_MAX_LENGTH * 4),
+});
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;

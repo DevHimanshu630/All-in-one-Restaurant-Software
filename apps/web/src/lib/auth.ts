@@ -15,6 +15,8 @@ export interface Session {
   permissions: string[];
   /** True while the user still has the temporary password they were given. */
   mustChangePassword: boolean;
+  /** False while an email address is waiting to be confirmed. */
+  emailVerified: boolean;
 }
 
 export interface SignupInput {
@@ -46,6 +48,22 @@ export const changePassword = (currentPassword: string, newPassword: string) =>
     method: "POST",
     body: { currentPassword, newPassword },
   });
+
+/** Always succeeds, whether or not the email is registered. */
+export const forgotPassword = (email: string) =>
+  api<void>("/auth/forgot-password", { method: "POST", body: { email } });
+
+export const checkResetToken = (token: string) =>
+  api<void>("/auth/reset-password/check", { method: "POST", body: { token } });
+
+export const resetPassword = (token: string, newPassword: string) =>
+  api<void>("/auth/reset-password", { method: "POST", body: { token, newPassword } });
+
+export const verifyEmail = (token: string) =>
+  api<void>("/auth/verify-email", { method: "POST", body: { token } });
+
+export const resendVerification = () =>
+  api<void>("/auth/resend-verification", { method: "POST" });
 
 export function can(session: Session, permission: string): boolean {
   return session.permissions.includes(permission);

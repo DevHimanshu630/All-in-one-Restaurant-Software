@@ -36,6 +36,9 @@ Every variable is listed with a placeholder in `.env.example`. The API refuses t
 | `REDIS_URL` | API | Redis address |
 | `NEXT_PUBLIC_API_URL` | Web | Address of the API. Visible in the browser, so never a secret |
 | `NEXT_PUBLIC_APP_ENV` | Web | Environment name shown in error reports |
+| `SMTP_URL` | API | Mail server address. Empty sends nothing. In development it points at the local test inbox |
+| `MAIL_FROM` | API | Name and address emails are sent from |
+| `WEB_URL` | API | Address of the web app, for the links inside emails |
 | `SENTRY_DSN` | API | Sentry key of the API project. Empty turns error tracking off |
 | `NEXT_PUBLIC_SENTRY_DSN` | Web | Sentry key of the web project. Visible in the browser; it can only send errors |
 | `SENTRY_ORG`, `SENTRY_PROJECT` | Web build | Sentry organisation and web project names |
@@ -57,10 +60,11 @@ Every variable is listed with a placeholder in `.env.example`. The API refuses t
 1. Install Node.js 22, pnpm (`corepack enable`) and Docker Desktop.
 2. Clone the repository and run `pnpm install`.
 3. Copy `.env.example` to `.env`.
-4. Start the database and Redis: `pnpm infra:up`.
+4. Start the database, Redis and the test inbox: `pnpm infra:up`.
 5. Create the database accounts and tables: `pnpm db:migrate`.
 6. Start both apps: `pnpm dev`.
-7. Check: http://localhost:4000/api/v1/health shows `"environment":"development"` with the database and Redis `up`, and http://localhost:3000/dashboard shows all three services as Up.
+7. Emails the app sends (password reset, email confirmation) appear at http://localhost:8025. They never leave your machine.
+8. Check: http://localhost:4000/api/v1/health shows `"environment":"development"` with the database and Redis `up`, and http://localhost:3000/dashboard shows all three services as Up.
 
 ## To decide before staging and production
 

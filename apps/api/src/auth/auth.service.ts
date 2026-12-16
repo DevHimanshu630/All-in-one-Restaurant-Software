@@ -140,6 +140,7 @@ export class AuthService {
             tenant,
             permissions: [...permissionsFor(user.role)],
             mustChangePassword: false,
+            emailVerified: false,
           };
         });
       return { token, expiresAt, session };
@@ -206,6 +207,7 @@ export class AuthService {
             'users.failed_login_count',
             'users.locked_until',
             'users.must_change_password',
+            'users.email_verified_at',
             'tenants.name as tenant_name',
             'tenants.status as tenant_status',
           ])
@@ -316,6 +318,7 @@ export class AuthService {
         tenant: { id: user.tenant_id, name: user.tenant_name },
         permissions: [...permissionsFor(user.role)],
         mustChangePassword: user.must_change_password,
+        emailVerified: !user.email || user.email_verified_at !== null,
       },
     };
   }
@@ -404,6 +407,7 @@ export class AuthService {
         'users.mobile',
         'users.role',
         'users.must_change_password',
+        'users.email_verified_at',
         'tenants.id as tenant_id',
         'tenants.name as tenant_name',
       ])
@@ -421,6 +425,7 @@ export class AuthService {
       tenant: { id: row.tenant_id, name: row.tenant_name },
       permissions: [...permissionsFor(row.role)],
       mustChangePassword: row.must_change_password,
+      emailVerified: !row.email || row.email_verified_at !== null,
     };
   }
 

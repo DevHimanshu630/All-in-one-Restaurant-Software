@@ -20,6 +20,12 @@ import {
 import {
   type ChangePasswordInput,
   changePasswordSchema,
+  type ForgotPasswordInput,
+  forgotPasswordSchema,
+  type ResetPasswordInput,
+  resetPasswordSchema,
+  type TokenInput,
+  tokenSchema,
   type LoginInput,
   loginSchema,
   SESSION_USER_EXAMPLE,
@@ -30,6 +36,7 @@ import {
 } from './auth.schemas.js';
 import { AuthService, type ClientInfo, type SignedIn } from './auth.service.js';
 import { type AuthContext, SESSION_COOKIE } from './auth.types.js';
+import { RecoveryService } from './recovery.service.js';
 
 function clientInfo(req: Request): ClientInfo {
   return { ip: req.ip, userAgent: req.header('user-agent')?.slice(0, 300) };
@@ -40,6 +47,7 @@ function clientInfo(req: Request): ClientInfo {
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
+    private readonly recovery: RecoveryService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -72,10 +80,12 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<SessionUser> {
-    return this.startSession(
-      res,
-      await this.auth.signup(body, clientInfo(req)),
-    );
+    const signedIn = await this.auth.signup(body, clientInfo(req));
+    // The account exists either way; a mail problem must not fail sign-up.
+    await this.recovery
+      .sendVerification(signedIn.session.user.id, { enforceLimit: false })
+      .catch(() => undefined);
+    return this.startSession(res, signedIn);
   }
 
   @Public()
@@ -172,6 +182,112 @@ export class AuthController {
     @Req() req: Request,
   ): Promise<void> {
     await this.auth.changePassword(auth, body, clientInfo(req));
+  }
+
+  @Public()
+  @Post('forgot-password')
+  @HttpCode(202)
+  @ApiOperation({
+    summary: 'Ask for a password reset link by email',
+    description:
+      'Always answers 202, whether or not the email is registered, so the reply cannot be used to find out which emails have accounts. At most 3 emails per account in 15 minutes.',
+  })
+  @ApiResponse({
+    status: 202,
+    description: 'If the email is registered, a link was sent.',
+  })
+  async forgotPassword(
+    @Body({ schema: forgotPasswordSchema }) body: ForgotPasswordInput,
+    @Req() req: Request,
+  ): Promise<void> {
+    await this.recovery.requestPasswordReset(body.email, clientInfo(req));
+  }
+
+  @Public()
+  @Post('reset-password/check')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Check whether a reset link still works' })
+  @ApiResponse({ status: 204, description: 'The link works.' })
+  @ApiResponse({
+    status: 400,
+    description: 'The link has expired or was already used.',
+    standardSchema: apiErrorSchema,
+  })
+  async checkResetToken(
+    @Body({ schema: tokenSchema }) body: TokenInput,
+  ): Promise<void> {
+    await this.recovery.checkResetToken(body.token);
+  }
+
+  @Public()
+  @Post('reset-password')
+  @HttpCode(204)
+  @ApiOperation({
+    summary: 'Set a new password from a reset link',
+    description:
+      'The link works once. All sessions of the user are ended and a confirmation email is sent.',
+  })
+  @ApiResponse({ status: 204, description: 'Password changed.' })
+  @ApiResponse({
+    status: 400,
+    description: 'The link is not valid, or the password breaks a rule.',
+    standardSchema: apiErrorSchema,
+    example: API_ERROR_EXAMPLE,
+  })
+  async resetPassword(
+    @Body({ schema: resetPasswordSchema }) body: ResetPasswordInput,
+    @Req() req: Request,
+  ): Promise<void> {
+    await this.recovery.resetPassword(
+      body.token,
+      body.newPassword,
+      clientInfo(req),
+    );
+  }
+
+  @Public()
+  @Post('verify-email')
+  @HttpCode(204)
+  @ApiOperation({
+    summary: 'Confirm an email address from the emailed link',
+    description: 'The link works once and needs no sign-in.',
+  })
+  @ApiResponse({ status: 204, description: 'Email confirmed.' })
+  @ApiResponse({
+    status: 400,
+    description: 'The link has expired or was already used.',
+    standardSchema: apiErrorSchema,
+  })
+  async verifyEmail(
+    @Body({ schema: tokenSchema }) body: TokenInput,
+    @Req() req: Request,
+  ): Promise<void> {
+    await this.recovery.verifyEmail(body.token, clientInfo(req));
+  }
+
+  @Post('resend-verification')
+  @AllowedBeforePasswordChange()
+  @HttpCode(202)
+  @ApiOperation({
+    summary: 'Send the email confirmation link again',
+    description: 'At most 3 emails in 15 minutes.',
+  })
+  @ApiResponse({
+    status: 202,
+    description: 'A new link was sent. Older links stop working.',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'The email is already confirmed, or the account has no email.',
+    standardSchema: apiErrorSchema,
+  })
+  @ApiResponse({
+    status: 429,
+    description: 'Too many emails requested.',
+    standardSchema: apiErrorSchema,
+  })
+  async resendVerification(@CurrentAuth() auth: AuthContext): Promise<void> {
+    await this.recovery.resendVerification(auth);
   }
 
   private cookieOptions() {

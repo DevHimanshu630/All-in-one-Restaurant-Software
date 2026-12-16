@@ -37,7 +37,7 @@ docs/         Architecture and decision notes
 git clone <repository-url> rms && cd rms
 pnpm install
 cp .env.example .env        # then change the passwords
-pnpm infra:up               # PostgreSQL on 5432, Redis on 6379
+pnpm infra:up               # PostgreSQL on 5432, Redis on 6379, test inbox on 8025
 pnpm db:migrate             # creates the database accounts and tables
 pnpm dev                    # API on http://localhost:4000/api/v1, web on http://localhost:3000
 ```
@@ -54,7 +54,7 @@ Check that the API is healthy: open http://localhost:4000/api/v1/health. It repo
 | `pnpm test` | Run unit tests |
 | `pnpm --filter api test:e2e` | Run API integration tests (needs the database running and migrated) |
 | `pnpm lint` | Lint every app |
-| `pnpm infra:up` / `pnpm infra:down` | Start or stop local PostgreSQL and Redis |
+| `pnpm infra:up` / `pnpm infra:down` | Start or stop local PostgreSQL, Redis and the test inbox |
 | `pnpm db:migrate` | Run every pending database migration |
 | `pnpm db:rollback` | Undo the last migration |
 | `pnpm db:status` | List migrations and whether they ran |
@@ -82,6 +82,10 @@ Check that the API is healthy: open http://localhost:4000/api/v1/health. It repo
 ## Sign-in
 
 Every API endpoint requires a signed-in user unless it is marked `@Public()`. Sessions live on the server and reach the browser as an HTTP-only cookie. Details: [docs/architecture/authentication.md](docs/architecture/authentication.md).
+
+## Email
+
+In development every email the app sends is caught by a local test inbox and never leaves your machine. Read them at http://localhost:8025. In production, set `SMTP_URL` to your email provider.
 
 ## Logs
 

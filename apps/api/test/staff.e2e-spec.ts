@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AuthModule } from '../src/auth/auth.module.js';
+import { MailModule } from '../src/mail/mail.module.js';
 import { CacheModule } from '../src/cache/cache.module.js';
 import { ConfigModule } from '../src/config/config.module.js';
 import { configureApp, initApp } from '../src/configure-app.js';
@@ -79,6 +80,7 @@ describe('Staff accounts and roles (e2e)', () => {
         ConfigModule,
         DatabaseModule,
         CacheModule,
+        MailModule,
         AuthModule,
         StaffModule,
       ],

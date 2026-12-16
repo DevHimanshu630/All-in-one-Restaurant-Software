@@ -12,6 +12,17 @@ const envSchema = z.object({
     .default('info'),
   // json: one JSON object per line, for servers. pretty: easier to read locally.
   LOG_FORMAT: z.enum(['json', 'pretty']).default('json'),
+  // Email. Any provider that offers SMTP works. Empty means nothing is sent.
+  SMTP_URL: z
+    .union([z.literal(''), z.url({ protocol: /^smtps?$/ })])
+    .optional()
+    .transform((value) => value || undefined),
+  MAIL_FROM: z.string().min(3).default('RMS <no-reply@rms.local>'),
+  // Address of the web app, for the links inside emails.
+  WEB_URL: z
+    .url({ protocol: /^https?$/ })
+    .default('http://localhost:3000')
+    .transform((url) => url.replace(/\/+$/, '')),
   // Error tracking. Leave empty to keep it off (errors are still logged).
   SENTRY_DSN: z
     .union([z.literal(''), z.url({ protocol: /^https?$/ })])
