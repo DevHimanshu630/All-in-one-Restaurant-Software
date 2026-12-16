@@ -1,0 +1,78 @@
+import { api } from "./api";
+import { ApiError } from "./api-client";
+
+export type Role = "owner" | "manager" | "cashier" | "waiter" | "kitchen";
+
+export interface Session {
+  user: {
+    id: string;
+    name: string;
+    email: string | null;
+    mobile: string | null;
+    role: Role;
+  };
+  tenant: { id: string; name: string };
+  permissions: string[];
+}
+
+export interface SignupInput {
+  restaurantName: string;
+  name: string;
+  email: string;
+  mobile?: string;
+  password: string;
+}
+
+export const ROLE_LABELS: Record<Role, string> = {
+  owner: "Owner",
+  manager: "Manager",
+  cashier: "Cashier",
+  waiter: "Waiter",
+  kitchen: "Kitchen",
+};
+
+export const signup = (input: SignupInput) =>
+  api<Session>("/auth/signup", { method: "POST", body: input });
+
+export const login = (identifier: string, password: string) =>
+  api<Session>("/auth/login", { method: "POST", body: { identifier, password } });
+
+export const logout = () => api<void>("/auth/logout", { method: "POST" });
+
+/** The signed-in user, or null when nobody is signed in. */
+export async function fetchSession(signal?: AbortSignal): Promise<Session | null> {
+  try {
+    return await api<Session>("/auth/me", { signal });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return null;
+    throw error;
+  }
+}
+
+/** Splits an API error into per-field messages and one general message. */
+export function readFormError(error: unknown): {
+  fields: Record<string, string>;
+  message?: string;
+  requestId?: string;
+} {
+  if (!(error instanceof ApiError)) {
+    return { fields: {}, message: "Something went wrong. Please try again." };
+  }
+  const fields: Record<string, string> = {};
+  for (const detail of error.details) {
+    fields[detail.field] ??= detail.message;
+  }
+  const hasFields = Object.keys(fields).length > 0;
+  return {
+    fields,
+    message: hasFields ? undefined : error.message,
+    requestId: error.status >= 500 ? error.requestId : undefined,
+  };
+}
+
+/** Where to go after signing in: the page the person wanted, if it is ours. */
+export function nextPath(search: string): string {
+  const next = new URLSearchParams(search).get("next");
+  // Only same-site paths, so a crafted link cannot send people elsewhere.
+  return next && /^\/(?!\/)[\w\-./?=&%]*$/.test(next) ? next : "/dashboard";
+}

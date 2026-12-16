@@ -1,0 +1,124 @@
+"use client";
+
+import { usePathname, useRouter } from "next/navigation";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { ApiError } from "@/lib/api-client";
+import { fetchSession, logout, type Session } from "@/lib/auth";
+
+interface SessionContextValue {
+  session: Session;
+  /** Signs out on this device and opens the sign-in page. */
+  signOut: () => Promise<void>;
+}
+
+const SessionContext = createContext<SessionContextValue | null>(null);
+
+export function useSession(): SessionContextValue {
+  const value = useContext(SessionContext);
+  if (!value) throw new Error("useSession must be used inside SessionProvider.");
+  return value;
+}
+
+type State =
+  | { phase: "loading" }
+  | { phase: "ready"; session: Session }
+  | { phase: "failed"; message: string };
+
+/**
+ * Wraps every signed-in screen. It asks the API who is signed in; nobody
+ * means a redirect to the sign-in page. Screens inside it can rely on a
+ * session being present. The API still checks every request: this only
+ * decides what the browser shows.
+ */
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [state, setState] = useState<State>({ phase: "loading" });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchSession(controller.signal)
+      .then((session) => {
+        if (session) {
+          setState({ phase: "ready", session });
+        } else {
+          router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+        }
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setState({
+          phase: "failed",
+          message:
+            error instanceof ApiError
+              ? error.message
+              : "Something went wrong. Please try again.",
+        });
+      });
+    return () => controller.abort();
+  }, [attempt, pathname, router]);
+
+  // A page restored by the browser's Back button after sign-out must not
+  // show the old screen: check the session again.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setState({ phase: "loading" });
+        setAttempt((n) => n + 1);
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+
+  const signOut = useCallback(async () => {
+    try {
+      await logout();
+    } catch (error) {
+      // Already signed out is fine; anything else should be seen.
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
+    }
+    setState({ phase: "loading" });
+    router.replace("/login");
+  }, [router]);
+
+  if (state.phase === "ready") {
+    return (
+      <SessionContext.Provider value={{ session: state.session, signOut }}>
+        {children}
+      </SessionContext.Provider>
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen items-center justify-center p-6">
+      {state.phase === "loading" ? (
+        <Spinner label="Loading" />
+      ) : (
+        <div role="alert" className="max-w-sm text-center">
+          <p className="font-medium text-ink">We could not load your account</p>
+          <p className="mt-1 text-sm text-muted">{state.message}</p>
+          <Button
+            className="mt-4"
+            onClick={() => {
+              setState({ phase: "loading" });
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
