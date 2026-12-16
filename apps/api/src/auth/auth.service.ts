@@ -1,0 +1,410 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import { ApiException } from '../common/api-error.js';
+import { PlatformDbService } from '../database/platform-db.service.js';
+import type { SignupInput, LoginInput, SessionUser } from './auth.schemas.js';
+import {
+  type AuthContext,
+  LOCK_MS,
+  MAX_FAILED_LOGINS,
+  SESSION_IDLE_MS,
+  SESSION_MAX_MS,
+} from './auth.types.js';
+import { parseIdentifier } from './identifiers.js';
+import {
+  DUMMY_HASH,
+  hashPassword,
+  passwordProblem,
+  verifyPassword,
+} from './password.js';
+import { permissionsFor } from './permissions.js';
+
+export interface ClientInfo {
+  ip?: string;
+  userAgent?: string;
+}
+
+export interface SignedIn {
+  /** The secret session token. Sent to the browser once, in a cookie. */
+  token: string;
+  expiresAt: Date;
+  session: SessionUser;
+}
+
+const TOUCH_AFTER_MS = 5 * 60 * 1000;
+
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function slugify(name: string): string {
+  const base = name
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '');
+  return `${base || 'restaurant'}-${randomBytes(3).toString('hex')}`;
+}
+
+function isUniqueViolation(error: unknown, constraint: string): boolean {
+  const e = error as { code?: string; constraint?: string };
+  return e.code === '23505' && e.constraint === constraint;
+}
+
+/**
+ * Sign-up, sign-in and sessions. This service works before the tenant is
+ * known (it is what finds out the tenant), so it uses the platform database
+ * connection. Everything after sign-in runs through the tenant connection.
+ */
+@Injectable()
+export class AuthService {
+  constructor(private readonly platform: PlatformDbService) {}
+
+  /** Creates a restaurant (tenant) and its owner in one transaction, and signs the owner in. */
+  async signup(input: SignupInput, client: ClientInfo): Promise<SignedIn> {
+    const problem = passwordProblem(input.password, [
+      input.email,
+      input.mobile,
+    ]);
+    if (problem) {
+      throw new ApiException(
+        400,
+        'VALIDATION_FAILED',
+        'Request validation failed',
+        [{ field: 'password', message: problem }],
+      );
+    }
+    const passwordHash = await hashPassword(input.password);
+    const token = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + SESSION_MAX_MS);
+
+    try {
+      const session = await this.platform.db
+        .transaction()
+        .execute(async (trx) => {
+          const tenant = await trx
+            .insertInto('tenants')
+            .values({
+              name: input.restaurantName,
+              slug: slugify(input.restaurantName),
+            })
+            .returning(['id', 'name'])
+            .executeTakeFirstOrThrow();
+          const user = await trx
+            .insertInto('users')
+            .values({
+              tenant_id: tenant.id,
+              name: input.name,
+              email: input.email,
+              mobile: input.mobile ?? null,
+              password_hash: passwordHash,
+              role: 'owner',
+              last_login_at: new Date(),
+            })
+            .returning(['id', 'name', 'email', 'mobile', 'role'])
+            .executeTakeFirstOrThrow();
+          await trx
+            .insertInto('sessions')
+            .values({
+              tenant_id: tenant.id,
+              user_id: user.id,
+              token_hash: hashToken(token),
+              ip: client.ip ?? null,
+              user_agent: client.userAgent ?? null,
+              expires_at: expiresAt,
+            })
+            .execute();
+          await trx
+            .insertInto('audit_logs')
+            .values(
+              ['tenant.created', 'user.registered', 'auth.login'].map(
+                (action) => ({
+                  tenant_id: tenant.id,
+                  user_id: user.id,
+                  action,
+                  ip: client.ip ?? null,
+                  user_agent: client.userAgent ?? null,
+                }),
+              ),
+            )
+            .execute();
+          return { user, tenant, permissions: [...permissionsFor(user.role)] };
+        });
+      return { token, expiresAt, session };
+    } catch (error) {
+      if (isUniqueViolation(error, 'users_email_key')) {
+        throw new ApiException(
+          409,
+          'EMAIL_TAKEN',
+          'This email is already registered.',
+          [
+            {
+              field: 'email',
+              message: 'This email is already registered. Sign in instead.',
+            },
+          ],
+        );
+      }
+      if (isUniqueViolation(error, 'users_mobile_key')) {
+        throw new ApiException(
+          409,
+          'MOBILE_TAKEN',
+          'This mobile number is already registered.',
+          [
+            {
+              field: 'mobile',
+              message:
+                'This mobile number is already registered. Sign in instead.',
+            },
+          ],
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Checks an email or mobile number and password. Unknown account and wrong
+   * password give the same answer and take the same time, so the reply never
+   * reveals whether an account exists.
+   */
+  async login(input: LoginInput, client: ClientInfo): Promise<SignedIn> {
+    const db = this.platform.db;
+    const invalid = () =>
+      new ApiException(
+        401,
+        'INVALID_CREDENTIALS',
+        'The email, mobile number or password is incorrect.',
+      );
+
+    const identifier = parseIdentifier(input.identifier);
+    const user = identifier
+      ? await db
+          .selectFrom('users')
+          .innerJoin('tenants', 'tenants.id', 'users.tenant_id')
+          .select([
+            'users.id',
+            'users.tenant_id',
+            'users.name',
+            'users.email',
+            'users.mobile',
+            'users.role',
+            'users.status',
+            'users.password_hash',
+            'users.failed_login_count',
+            'users.locked_until',
+            'tenants.name as tenant_name',
+            'tenants.status as tenant_status',
+          ])
+          .where((eb) =>
+            'email' in identifier
+              ? eb('users.email', '=', identifier.email)
+              : eb('users.mobile', '=', identifier.mobile),
+          )
+          .executeTakeFirst()
+      : undefined;
+
+    const audit = (action: string, reason?: string) =>
+      db
+        .insertInto('audit_logs')
+        .values({
+          tenant_id: user?.tenant_id ?? null,
+          user_id: user?.id ?? null,
+          action,
+          ip: client.ip ?? null,
+          user_agent: client.userAgent ?? null,
+          metadata: JSON.stringify(reason ? { reason } : {}),
+        })
+        .execute();
+
+    if (!user) {
+      await verifyPassword(input.password, DUMMY_HASH);
+      await audit('auth.login_failed', 'unknown_account');
+      throw invalid();
+    }
+
+    if (user.locked_until && user.locked_until > new Date()) {
+      await audit('auth.login_failed', 'locked');
+      throw new ApiException(
+        429,
+        'ACCOUNT_LOCKED',
+        'Too many wrong attempts. Wait 15 minutes and try again, or reset your password.',
+      );
+    }
+
+    if (!(await verifyPassword(input.password, user.password_hash))) {
+      const count = user.failed_login_count + 1;
+      const lock = count >= MAX_FAILED_LOGINS;
+      await db
+        .updateTable('users')
+        .set({
+          failed_login_count: lock ? 0 : count,
+          locked_until: lock ? new Date(Date.now() + LOCK_MS) : null,
+        })
+        .where('id', '=', user.id)
+        .execute();
+      await audit(
+        'auth.login_failed',
+        lock ? 'wrong_password_locked' : 'wrong_password',
+      );
+      throw invalid();
+    }
+
+    // Only someone who knows the password is told the account is switched off.
+    if (user.status !== 'active' || user.tenant_status !== 'active') {
+      await audit(
+        'auth.login_failed',
+        user.status !== 'active' ? 'user_deactivated' : 'tenant_not_active',
+      );
+      throw new ApiException(
+        403,
+        'ACCOUNT_DISABLED',
+        'This account is not active. Contact your restaurant owner or support.',
+      );
+    }
+
+    const token = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + SESSION_MAX_MS);
+    await db.transaction().execute(async (trx) => {
+      await trx
+        .insertInto('sessions')
+        .values({
+          tenant_id: user.tenant_id,
+          user_id: user.id,
+          token_hash: hashToken(token),
+          ip: client.ip ?? null,
+          user_agent: client.userAgent ?? null,
+          expires_at: expiresAt,
+        })
+        .execute();
+      await trx
+        .updateTable('users')
+        .set({
+          failed_login_count: 0,
+          locked_until: null,
+          last_login_at: new Date(),
+        })
+        .where('id', '=', user.id)
+        .execute();
+    });
+    await audit('auth.login');
+
+    return {
+      token,
+      expiresAt,
+      session: {
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          mobile: user.mobile,
+          role: user.role,
+        },
+        tenant: { id: user.tenant_id, name: user.tenant_name },
+        permissions: [...permissionsFor(user.role)],
+      },
+    };
+  }
+
+  /**
+   * Turns a session token into the signed-in user, or undefined when the
+   * session is unknown, ended or expired, or the user or restaurant has been
+   * switched off. Runs on every request.
+   */
+  async resolveSession(token: string): Promise<AuthContext | undefined> {
+    const db = this.platform.db;
+    const row = await db
+      .selectFrom('sessions')
+      .innerJoin('users', 'users.id', 'sessions.user_id')
+      .innerJoin('tenants', 'tenants.id', 'sessions.tenant_id')
+      .select([
+        'sessions.id',
+        'sessions.user_id',
+        'sessions.tenant_id',
+        'sessions.last_seen_at',
+        'sessions.expires_at',
+        'sessions.revoked_at',
+        'users.role',
+        'users.status',
+        'tenants.status as tenant_status',
+      ])
+      .where('sessions.token_hash', '=', hashToken(token))
+      .executeTakeFirst();
+    if (!row || row.revoked_at) return undefined;
+
+    const now = Date.now();
+    const idleFor = now - row.last_seen_at.getTime();
+    if (row.expires_at.getTime() <= now || idleFor > SESSION_IDLE_MS)
+      return undefined;
+    if (row.status !== 'active' || row.tenant_status !== 'active')
+      return undefined;
+
+    // Recording every request would mean a write per request; once every few
+    // minutes is enough to measure idle time.
+    if (idleFor > TOUCH_AFTER_MS) {
+      await db
+        .updateTable('sessions')
+        .set({ last_seen_at: new Date() })
+        .where('id', '=', row.id)
+        .execute();
+    }
+    return {
+      userId: row.user_id,
+      tenantId: row.tenant_id,
+      sessionId: row.id,
+      role: row.role,
+    };
+  }
+
+  /** Ends one session. Other devices of the same user stay signed in. */
+  async logout(auth: AuthContext, client: ClientInfo): Promise<void> {
+    const db = this.platform.db;
+    await db
+      .updateTable('sessions')
+      .set({ revoked_at: new Date() })
+      .where('id', '=', auth.sessionId)
+      .where('revoked_at', 'is', null)
+      .execute();
+    await db
+      .insertInto('audit_logs')
+      .values({
+        tenant_id: auth.tenantId,
+        user_id: auth.userId,
+        action: 'auth.logout',
+        ip: client.ip ?? null,
+        user_agent: client.userAgent ?? null,
+      })
+      .execute();
+  }
+
+  async currentUser(auth: AuthContext): Promise<SessionUser> {
+    const row = await this.platform.db
+      .selectFrom('users')
+      .innerJoin('tenants', 'tenants.id', 'users.tenant_id')
+      .select([
+        'users.id',
+        'users.name',
+        'users.email',
+        'users.mobile',
+        'users.role',
+        'tenants.id as tenant_id',
+        'tenants.name as tenant_name',
+      ])
+      .where('users.id', '=', auth.userId)
+      .where('users.tenant_id', '=', auth.tenantId)
+      .executeTakeFirstOrThrow();
+    return {
+      user: {
+        id: row.id,
+        name: row.name,
+        email: row.email,
+        mobile: row.mobile,
+        role: row.role,
+      },
+      tenant: { id: row.tenant_id, name: row.tenant_name },
+      permissions: [...permissionsFor(row.role)],
+    };
+  }
+}

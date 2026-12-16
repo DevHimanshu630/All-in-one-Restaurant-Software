@@ -79,6 +79,10 @@ Check that the API is healthy: open http://localhost:4000/api/v1/health. It repo
 - Colours, radius and fonts are design tokens in `apps/web/src/app/globals.css`. Use the token classes (`bg-surface`, `text-muted`, `bg-brand`) and the components in `apps/web/src/components/ui`, not raw colours.
 - Only variables that start with `NEXT_PUBLIC_` reach the web app, and everything in them is visible in the browser. Never put a secret in one.
 
+## Sign-in
+
+Every API endpoint requires a signed-in user unless it is marked `@Public()`. Sessions live on the server and reach the browser as an HTTP-only cookie. Details: [docs/architecture/authentication.md](docs/architecture/authentication.md).
+
 ## Logs
 
 - The API writes one JSON object per line: `time`, `level`, `message`, and the `requestId`, `tenantId` and `userId` when they are known. Set `LOG_FORMAT=pretty` in `.env` for easier reading on your own machine.

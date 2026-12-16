@@ -1,3 +1,4 @@
+import { HttpException } from '@nestjs/common';
 import { z } from 'zod';
 
 /** One field-level problem inside a validation error. */
@@ -56,3 +57,18 @@ export const API_ERROR_EXAMPLE: ApiErrorBody = {
     requestId: '93e7b91e-7f02-447d-98d9-69d68ac214f1',
   },
 };
+
+/**
+ * An expected error with its own stable code, for cases the generic HTTP
+ * codes do not describe, for example `INVALID_CREDENTIALS` or `EMAIL_TAKEN`.
+ */
+export class ApiException extends HttpException {
+  constructor(
+    status: number,
+    readonly code: string,
+    message: string,
+    readonly details?: ApiErrorDetail[],
+  ) {
+    super(message, status);
+  }
+}

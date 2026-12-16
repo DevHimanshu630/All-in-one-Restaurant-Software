@@ -1,0 +1,58 @@
+import { z } from 'zod';
+import { emailSchema, mobileSchema } from './identifiers.js';
+import { PASSWORD_MAX_LENGTH } from './password.js';
+
+const name = (label: string) =>
+  z
+    .string()
+    .trim()
+    .min(2, { error: `Enter ${label}.` })
+    .max(100, { error: `${label} is too long.` });
+
+export const signupSchema = z.object({
+  restaurantName: name('the restaurant name'),
+  name: name('your name'),
+  email: emailSchema,
+  mobile: mobileSchema.optional(),
+  // Length and strength are checked in the service, which knows the email.
+  password: z.string().max(PASSWORD_MAX_LENGTH * 4),
+});
+export type SignupInput = z.infer<typeof signupSchema>;
+
+export const loginSchema = z.object({
+  identifier: z
+    .string()
+    .trim()
+    .min(1, { error: 'Enter your email or mobile number.' })
+    .max(254),
+  password: z
+    .string()
+    .min(1, { error: 'Enter your password.' })
+    .max(PASSWORD_MAX_LENGTH * 4),
+});
+export type LoginInput = z.infer<typeof loginSchema>;
+
+export const sessionUserSchema = z.object({
+  user: z.object({
+    id: z.uuid(),
+    name: z.string(),
+    email: z.string().nullable(),
+    mobile: z.string().nullable(),
+    role: z.enum(['owner', 'manager', 'cashier', 'waiter', 'kitchen']),
+  }),
+  tenant: z.object({ id: z.uuid(), name: z.string() }),
+  permissions: z.array(z.string()),
+});
+export type SessionUser = z.infer<typeof sessionUserSchema>;
+
+export const SESSION_USER_EXAMPLE: SessionUser = {
+  user: {
+    id: '7b1e4c1a-2f6d-4a57-9d3e-5a8c0b1f2e34',
+    name: 'Asha Verma',
+    email: 'asha@spicegarden.example',
+    mobile: '+919876543210',
+    role: 'owner',
+  },
+  tenant: { id: '3f0c2a1e-9b7d-4c6a-8e5f-1a2b3c4d5e6f', name: 'Spice Garden' },
+  permissions: ['dashboard.view', 'billing.use'],
+};

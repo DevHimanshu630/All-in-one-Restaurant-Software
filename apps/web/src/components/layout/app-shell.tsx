@@ -105,10 +105,16 @@ function Nav({
 export function AppShell({
   title,
   navItems,
+  topBarStart,
+  topBarEnd,
   children,
 }: {
   title: string;
   navItems: NavItem[];
+  /** Shown in the top bar on the left, for example the restaurant name. */
+  topBarStart?: ReactNode;
+  /** Shown in the top bar on the right, for example the user menu. */
+  topBarEnd?: ReactNode;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -165,9 +171,10 @@ export function AppShell({
           >
             <Menu aria-hidden className="size-5" />
           </button>
-          <span className="text-sm font-semibold text-ink lg:hidden">
-            {title}
-          </span>
+          <div className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+            {topBarStart ?? <span className="lg:hidden">{title}</span>}
+          </div>
+          {topBarEnd}
         </header>
         <main className="flex-1 p-4 lg:p-6">{children}</main>
       </div>

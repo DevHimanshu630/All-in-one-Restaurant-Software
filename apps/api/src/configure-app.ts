@@ -3,6 +3,8 @@ import {
   StandardSchemaValidationPipe,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { AuthService } from './auth/auth.service.js';
+import { sessionMiddleware } from './auth/session.middleware.js';
 import { AllExceptionsFilter } from './common/all-exceptions.filter.js';
 import type { ApiErrorBody } from './common/api-error.js';
 import {
@@ -23,6 +25,14 @@ export function configureApp(app: INestApplication): void {
   app.setGlobalPrefix(API_PREFIX);
   app.use(requestIdMiddleware);
   app.use(requestLoggerMiddleware);
+  // Present only when the app includes the auth module (some tests leave it out).
+  let auth: AuthService | undefined;
+  try {
+    auth = app.get(AuthService, { strict: false });
+  } catch {
+    auth = undefined;
+  }
+  if (auth) app.use(sessionMiddleware(auth));
   // Browsers may call the API only from the web addresses listed in
   // CORS_ORIGINS. Other sites get no CORS headers, so their scripts are blocked.
   app.enableCors({
