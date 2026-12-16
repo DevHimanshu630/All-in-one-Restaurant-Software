@@ -34,12 +34,12 @@ export const ROLES: { value: Role; label: string; description: string }[] = [
 ];
 
 export const listStaff = (
-  query: { page: number; q?: string; status?: "active" | "deactivated" },
+  query: { page: number; pageSize?: number; q?: string; status?: "active" | "deactivated" },
   signal?: AbortSignal,
 ) =>
   api<Page<Staff>>("/staff", {
     signal,
-    query: { page: query.page, pageSize: 20, sort: "name:asc", q: query.q || undefined, status: query.status },
+    query: { page: query.page, pageSize: query.pageSize ?? 20, sort: "name:asc", q: query.q || undefined, status: query.status },
   });
 
 export const createStaff = (input: { name: string; role: Role; mobile?: string; email?: string }) =>
@@ -53,6 +53,9 @@ export const deactivateStaff = (id: string, reason: string) =>
 
 export const reactivateStaff = (id: string) =>
   api<Staff>(`/staff/${id}/reactivate`, { method: "POST" });
+
+export const signOutStaff = (id: string) =>
+  api<{ ended: number }>(`/staff/${id}/sign-out`, { method: "POST" });
 
 export const resetStaffPassword = (id: string) =>
   api<StaffWithPassword>(`/staff/${id}/reset-password`, { method: "POST" });
@@ -74,7 +77,13 @@ export function staffActions(session: Session, staff: Staff) {
   };
 }
 
-const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
+// Times are shown in India time whatever the device is set to, so a record
+// reads the same for everyone. Outlet-level timezones come with RMS-349.
+const DATE = new Intl.DateTimeFormat("en-IN", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "Asia/Kolkata",
+});
 
 export function formatDateTime(iso: string | null): string {
   return iso ? DATE.format(new Date(iso)) : "Never";

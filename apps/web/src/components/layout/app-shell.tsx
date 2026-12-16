@@ -7,6 +7,7 @@ import {
   ChefHat,
   ClipboardList,
   CreditCard,
+  History,
   LayoutDashboard,
   type LucideIcon,
   Menu,
@@ -38,6 +39,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   subscriptions: CreditCard,
   system: Server,
   staff: Users,
+  activity: History,
 };
 
 function Nav({
