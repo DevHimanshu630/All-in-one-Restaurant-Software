@@ -1,11 +1,42 @@
 "use client";
 
+import {
+  Armchair,
+  BookOpen,
+  ChartColumn,
+  ChefHat,
+  ClipboardList,
+  CreditCard,
+  LayoutDashboard,
+  type LucideIcon,
+  Menu,
+  Package,
+  Receipt,
+  Server,
+  Settings,
+  Store,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import type { NavItem } from "./nav-items";
+import type { NavIcon, NavItem } from "./nav-items";
+
+const ICONS: Record<NavIcon, LucideIcon> = {
+  dashboard: LayoutDashboard,
+  pos: Receipt,
+  orders: ClipboardList,
+  kitchen: ChefHat,
+  tables: Armchair,
+  menu: BookOpen,
+  inventory: Package,
+  reports: ChartColumn,
+  settings: Settings,
+  restaurants: Store,
+  subscriptions: CreditCard,
+  system: Server,
+};
 
 function Nav({
   items,
@@ -19,15 +50,19 @@ function Nav({
   return (
     <nav aria-label="Main" className="flex flex-col gap-1 p-3">
       {items.map((item) => {
+        const Icon = ICONS[item.icon];
         if (!item.href) {
           return (
             <span
               key={item.label}
               aria-disabled
-              className="flex items-center justify-between rounded-control px-3 py-2 text-sm text-muted/70"
+              className="flex h-10 items-center gap-3 rounded-control px-3 text-sm text-sidebar-text/60"
             >
-              {item.label}
-              <span className="text-xs">Soon</span>
+              <Icon aria-hidden className="size-[18px] shrink-0 text-sidebar-icon/60" />
+              <span className="flex-1 truncate">{item.label}</span>
+              <span className="rounded-full border border-sidebar-line px-1.5 py-px text-[10px] uppercase tracking-wide text-sidebar-icon">
+                Soon
+              </span>
             </span>
           );
         }
@@ -40,13 +75,21 @@ function Nav({
             onClick={onNavigate}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "rounded-control px-3 py-2 text-sm font-medium transition-colors",
+              "flex h-10 items-center gap-3 rounded-control px-3 text-sm transition-colors",
+              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-active",
               active
-                ? "bg-brand-soft text-brand-strong"
-                : "text-ink hover:bg-canvas",
+                ? "bg-sidebar-active font-semibold text-sidebar-active-text"
+                : "font-medium text-sidebar-text hover:bg-sidebar-hover",
             )}
           >
-            {item.label}
+            <Icon
+              aria-hidden
+              className={cn(
+                "size-[18px] shrink-0",
+                active ? "text-sidebar-active-text" : "text-sidebar-icon",
+              )}
+            />
+            <span className="truncate">{item.label}</span>
           </Link>
         );
       })}
@@ -55,9 +98,9 @@ function Nav({
 }
 
 /**
- * The frame around every signed-in screen: a sidebar that is always visible
- * on desktop and slides over the page on tablet and mobile, a top bar, and
- * the content area.
+ * The frame around every signed-in screen: a navy sidebar that is always
+ * visible on desktop and slides over the page on tablet and mobile, a top
+ * bar, and the content area.
  */
 export function AppShell({
   title,
@@ -77,40 +120,52 @@ export function AppShell({
         <button
           type="button"
           aria-label="Close menu"
-          className="fixed inset-0 z-30 bg-ink/40 lg:hidden"
+          className="fixed inset-0 z-30 bg-ink/50 lg:hidden"
           onClick={() => setMenuOpen(false)}
         />
       )}
 
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-40 w-60 border-r border-line bg-surface transition-transform",
-          "lg:static lg:translate-x-0",
+          "fixed inset-y-0 left-0 z-40 flex w-60 flex-col bg-sidebar transition-transform",
+          "lg:sticky lg:top-0 lg:h-screen lg:translate-x-0",
           menuOpen ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <div className="flex h-14 items-center border-b border-line px-5">
-          <span className="text-base font-semibold text-ink">{title}</span>
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-sidebar-line bg-sidebar-logo px-5">
+          <span className="text-base font-semibold tracking-tight text-sidebar-active-text">
+            {title}
+          </span>
+          <button
+            type="button"
+            aria-label="Close menu"
+            className="-mr-2 flex size-9 items-center justify-center rounded-control text-sidebar-icon hover:bg-sidebar-hover lg:hidden"
+            onClick={() => setMenuOpen(false)}
+          >
+            <X aria-hidden className="size-5" />
+          </button>
         </div>
-        <Nav
-          items={navItems}
-          pathname={pathname}
-          onNavigate={() => setMenuOpen(false)}
-        />
+        <div className="flex-1 overflow-y-auto">
+          <Nav
+            items={navItems}
+            pathname={pathname}
+            onNavigate={() => setMenuOpen(false)}
+          />
+        </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-surface px-4 lg:px-6">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="lg:hidden"
+        <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-surface px-3 lg:px-6">
+          <button
+            type="button"
+            aria-label="Open menu"
             aria-expanded={menuOpen}
+            className="flex size-10 items-center justify-center rounded-control text-ink hover:bg-canvas lg:hidden"
             onClick={() => setMenuOpen(true)}
           >
-            Menu
-          </Button>
-          <span className="text-sm font-medium text-ink lg:hidden">
+            <Menu aria-hidden className="size-5" />
+          </button>
+          <span className="text-sm font-semibold text-ink lg:hidden">
             {title}
           </span>
         </header>
