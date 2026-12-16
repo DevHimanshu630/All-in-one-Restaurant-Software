@@ -95,11 +95,6 @@ describe('Authentication (e2e)', () => {
         .where('id', 'in', tenantIds)
         .execute();
     }
-    await platform.db
-      .deleteFrom('audit_logs')
-      .where('tenant_id', 'is', null)
-      .where('created_at', '>', new Date(Date.now() - 3600_000))
-      .execute();
     await app.close();
   });
 

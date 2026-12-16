@@ -89,11 +89,6 @@ describe('Password reset and email verification (e2e)', () => {
     const ids = [...new Set(users.map((u) => u.tenant_id))];
     if (ids.length > 0)
       await platform.db.deleteFrom('tenants').where('id', 'in', ids).execute();
-    await platform.db
-      .deleteFrom('audit_logs')
-      .where('tenant_id', 'is', null)
-      .where('created_at', '>', new Date(Date.now() - 3600_000))
-      .execute();
     await app.close();
   });
 

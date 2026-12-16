@@ -11,7 +11,8 @@ export type NavIcon =
   | "restaurants"
   | "subscriptions"
   | "system"
-  | "staff";
+  | "staff"
+  | "activity";
 
 export interface NavItem {
   label: string;
@@ -33,6 +34,7 @@ export const TENANT_NAV: NavItem[] = [
   { label: "Inventory", icon: "inventory", permission: "restaurant.manage" },
   { label: "Reports", icon: "reports", permission: "reports.view" },
   { label: "Staff", icon: "staff", href: "/staff", permission: "staff.manage" },
+  { label: "Activity", icon: "activity", href: "/activity", permission: "audit.view" },
   { label: "Settings", icon: "settings", permission: "restaurant.manage" },
 ];
 

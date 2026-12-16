@@ -1,0 +1,108 @@
+import { api } from "./api";
+import { ROLE_LABELS, type Role } from "./auth";
+import type { Page } from "./staff";
+
+export interface ActivityEntry {
+  id: string;
+  action: string;
+  user: { id: string; name: string } | null;
+  details: Record<string, unknown>;
+  ip: string | null;
+  device: string;
+  createdAt: string;
+}
+
+export type ActivityType = "sign_in" | "changes";
+
+export const listActivity = (
+  query: { type: ActivityType; page: number; userId?: string; from?: string; to?: string },
+  signal?: AbortSignal,
+) =>
+  api<Page<ActivityEntry>>("/audit-logs", {
+    signal,
+    query: {
+      type: query.type,
+      page: query.page,
+      pageSize: 20,
+      userId: query.userId || undefined,
+      from: query.from || undefined,
+      to: query.to || undefined,
+    },
+  });
+
+export interface ActivityText {
+  title: string;
+  detail?: string;
+  tone: "neutral" | "success" | "danger" | "warning";
+}
+
+const FAILED_REASONS: Record<string, string> = {
+  wrong_password: "Wrong password",
+  wrong_password_locked: "Wrong password. Sign-in paused for 15 minutes",
+  locked: "Tried while sign-in was paused",
+  user_deactivated: "The account is deactivated",
+  tenant_not_active: "The restaurant is not active",
+  unknown_account: "No such account",
+};
+
+const RESET_REASONS: Record<string, string> = {
+  too_many_requests: "Not sent: too many requests",
+  account_not_active: "Not sent: the account is not active",
+};
+
+const role = (value: unknown) => ROLE_LABELS[value as Role] ?? String(value ?? "");
+
+/**
+ * Turns a stored action such as `staff.role_changed` into words. `nameOf`
+ * looks up a staff member's name from their id.
+ */
+export function describeActivity(
+  entry: ActivityEntry,
+  nameOf: (id: string) => string | undefined,
+): ActivityText {
+  const d = entry.details;
+  const staff = typeof d.staffId === "string" ? (nameOf(d.staffId) ?? "a staff member") : "a staff member";
+
+  switch (entry.action) {
+    case "auth.login":
+      return { title: "Signed in", tone: "success" };
+    case "auth.logout":
+      return { title: "Signed out", tone: "neutral" };
+    case "auth.login_failed":
+      return { title: "Sign-in failed", detail: FAILED_REASONS[String(d.reason)] ?? undefined, tone: "danger" };
+    case "tenant.created":
+      return { title: "Created the restaurant", tone: "neutral" };
+    case "user.registered":
+      return { title: "Created their account", tone: "neutral" };
+    case "auth.password_changed":
+      return { title: "Changed their password", tone: "neutral" };
+    case "auth.password_reset_requested":
+      return {
+        title: "Asked for a password reset email",
+        detail: d.sent === false ? RESET_REASONS[String(d.reason)] : undefined,
+        tone: d.sent === false ? "warning" : "neutral",
+      };
+    case "auth.password_reset_completed":
+      return { title: "Reset their password by email", tone: "warning" };
+    case "auth.email_verified":
+      return { title: "Confirmed their email", tone: "success" };
+    case "auth.session_ended":
+      return { title: "Signed out one of their devices", tone: "neutral" };
+    case "auth.other_sessions_ended":
+      return { title: `Signed out ${Number(d.count)} other device${Number(d.count) === 1 ? "" : "s"}`, tone: "neutral" };
+    case "staff.created":
+      return { title: `Added ${staff}`, detail: `Role: ${role(d.role)}`, tone: "success" };
+    case "staff.role_changed":
+      return { title: `Changed the role of ${staff}`, detail: `${role(d.from)} → ${role(d.to)}`, tone: "warning" };
+    case "staff.deactivated":
+      return { title: `Deactivated ${staff}`, detail: d.reason ? `Reason: ${String(d.reason)}` : undefined, tone: "danger" };
+    case "staff.reactivated":
+      return { title: `Reactivated ${staff}`, tone: "success" };
+    case "staff.password_reset":
+      return { title: `Gave ${staff} a new temporary password`, tone: "warning" };
+    case "staff.signed_out":
+      return { title: `Signed ${staff} out on every device`, tone: "warning" };
+    default:
+      return { title: entry.action, tone: "neutral" };
+  }
+}

@@ -8,6 +8,7 @@ import type { UserRole } from '../database/types.js';
 export const PERMISSIONS = [
   'dashboard.view',
   'staff.manage',
+  'audit.view',
   'restaurant.manage',
   'billing.use',
   'orders.manage',
@@ -21,7 +22,11 @@ export type Permission = (typeof PERMISSIONS)[number];
 
 export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   owner: PERMISSIONS,
-  manager: PERMISSIONS.filter((p) => p !== 'subscription.manage'),
+  // A manager runs the restaurant day to day, but the record of who did what
+  // (which includes the manager's own actions) is for owners.
+  manager: PERMISSIONS.filter(
+    (p) => p !== 'subscription.manage' && p !== 'audit.view',
+  ),
   cashier: ['dashboard.view', 'billing.use', 'orders.manage'],
   waiter: ['orders.manage'],
   kitchen: ['kitchen.use'],

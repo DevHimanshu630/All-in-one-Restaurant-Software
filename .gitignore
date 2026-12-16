@@ -21,3 +21,6 @@ coverage/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# throwaway build used to run a second copy of the API for checks
+dist-verify/

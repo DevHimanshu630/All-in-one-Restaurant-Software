@@ -81,6 +81,25 @@ async function lockMigrationTables(db: Kysely<unknown>): Promise<void> {
   }
 }
 
+/**
+ * The audit log can only grow. The API accounts may add and read entries,
+ * never change or remove one, so even a bug or a stolen API account cannot
+ * rewrite history. (Erasing a whole restaurant still removes its entries,
+ * through the database's own cascade.)
+ */
+async function protectAuditLog(db: Kysely<unknown>): Promise<void> {
+  const exists = await sql<{ n: number }>`
+    select 1 as n from pg_class where relname = 'audit_logs' and relkind = 'r'
+  `.execute(db);
+  if (exists.rows.length === 0) return;
+  for (const name of ['DATABASE_URL', 'DATABASE_PLATFORM_URL']) {
+    const role = decodeURIComponent(requireUrl(name).username);
+    await sql`revoke update, delete, truncate on audit_logs from ${sql.id(role)}`.execute(
+      db,
+    );
+  }
+}
+
 function report(action: string, { error, results }: MigrationResultSet): void {
   for (const result of results ?? []) {
     const mark = result.status === 'Success' ? 'ok  ' : 'FAIL';
@@ -136,6 +155,7 @@ async function main(): Promise<void> {
       await ensureRoles(db);
       report('migrate', await migrator.migrateToLatest());
       await lockMigrationTables(db);
+      await protectAuditLog(db);
     } else if (command === 'down') {
       report('roll back', await migrator.migrateDown());
     } else if (command === 'status') {

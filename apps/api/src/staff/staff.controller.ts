@@ -156,6 +156,21 @@ export class StaffController {
     return this.staff.reactivate(auth, id);
   }
 
+  @Post(':id/sign-out')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Sign a staff member out on every device',
+    description:
+      'For a lost or shared device. They can sign in again with their password.',
+  })
+  @ApiResponse({ status: 200, description: 'How many sessions were ended.' })
+  signOut(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: staffIdSchema }) id: string,
+  ): Promise<{ ended: number }> {
+    return this.staff.signOutEverywhere(auth, id);
+  }
+
   @Post(':id/reset-password')
   @HttpCode(200)
   @ApiOperation({

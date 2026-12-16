@@ -89,9 +89,25 @@ Deactivating keeps the account and its history, records the reason, and ends eve
 
 In the web app the menu shows only what the role may open, and a page opened by typing its address shows "no access". Those are for a clear screen; the API is what enforces the rules.
 
-## Audit log
+## Signed-in devices
 
-The `audit_logs` table records sign-ups, sign-ins, failed sign-ins (with the reason), sign-outs, password changes, and every staff action (added, role changed, deactivated with reason, reactivated, new temporary password), with who did it, time, IP address and device. Rows are only ever added.
+- Every user can see where their account is signed in (device, IP address, signed in at, last active) and sign out any device, or all other devices at once, from "Signed-in devices" in the user menu.
+- An owner or manager can sign a staff member out on every device from the Staff screen, for a lost or shared device. The person can sign in again with their password; this is not a deactivation.
+- An ended session is rejected on its next request.
+- A user can see and end only their own sessions. Another person's session id returns 404, in the same restaurant or another.
+
+## Audit log (the Activity screen)
+
+The `audit_logs` table records who did what and when: sign-ups, sign-ins, failed sign-ins (with the reason), sign-outs, password changes and resets, email confirmation, sessions ended, and every staff action (added, role changed with old and new role, deactivated with reason, reactivated, new temporary password, signed out everywhere). Each entry has the person, time, IP address and device.
+
+- Owners read it on the Activity screen, split into "Sign-ins" and "Changes", with filters by person and by day. Days are days in India time (Asia/Kolkata), and times are shown in India time.
+- Only the `audit.view` permission can open it. Today that is the owner role only: the log includes the manager's own actions.
+- Entries can only be added. There is no API to change or delete one, and `pnpm db:migrate` removes UPDATE, DELETE and TRUNCATE rights on the table from both database accounts the API uses. A bug or a stolen API account cannot rewrite history.
+- Erasing a whole restaurant removes its entries too, through the database's own cascade.
+- Entries never contain passwords, temporary passwords, session tokens or reset links. A test checks this.
+- A failed sign-in for an email that has no account has no restaurant, so no restaurant sees it. It is kept for the platform owner.
+
+To record an action from a new module, insert a row in the same transaction as the change, with a dotted action name (`billing.refunded`) and the facts worth keeping in `metadata`. Add its wording to `describeActivity` in `apps/web/src/lib/activity.ts`.
 
 ## In the web app
 
@@ -100,10 +116,11 @@ The `audit_logs` table records sign-ups, sign-ins, failed sign-ins (with the rea
 
 ## Not built yet
 
+- The client's real IP address behind a load balancer. When the app is hosted (RMS-380), the API must be told to trust the proxy, or every entry will show the proxy's address.
+- A limit on how long audit entries are kept. Today they are kept for ever.
 - Confirming a changed email address. There is no "change my email" feature yet.
 - Password reset by SMS for accounts that have only a mobile number. It needs an SMS provider.
 - Mobile OTP sign-in (RMS-346) and PIN sign-in at the POS (RMS-342).
 - A limit on sign-in attempts per IP address, in addition to the per-account pause.
-- A "my devices" screen to end other sessions (RMS-24).
 - Letting an owner switch individual permissions on or off for a role (RMS-23). Today the mapping is fixed in code.
 - Inviting staff by email or SMS (RMS-345). Today the owner passes the temporary password on by hand.

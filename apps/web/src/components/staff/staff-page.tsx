@@ -1,6 +1,6 @@
 "use client";
 
-import { KeyRound, MoreHorizontal, Search, ShieldCheck, UserCheck, UserPlus, UserX, Users } from "lucide-react";
+import { KeyRound, LogOut, MoreHorizontal, Search, ShieldCheck, UserCheck, UserPlus, UserX, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { RequirePermission } from "@/components/session/require-permission";
@@ -18,6 +18,7 @@ import {
   type Page,
   reactivateStaff,
   resetStaffPassword,
+  signOutStaff,
   type Staff,
   staffActions,
   type StaffWithPassword,
@@ -30,6 +31,7 @@ import {
 } from "./staff-dialogs";
 
 type StatusFilter = "all" | "active" | "deactivated";
+type StaffAction = "role" | "password" | "signout" | "deactivate" | "reactivate";
 
 const FILTERS: { value: StatusFilter; label: string }[] = [
   { value: "all", label: "All" },
@@ -84,7 +86,7 @@ function RowMenu({
 }: {
   staff: Staff;
   session: Session;
-  onAction: (action: "role" | "password" | "deactivate" | "reactivate", staff: Staff) => void;
+  onAction: (action: StaffAction, staff: Staff) => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -110,6 +112,7 @@ function RowMenu({
       ? ([
           { key: "role", label: "Change role", icon: ShieldCheck },
           { key: "password", label: "New temporary password", icon: KeyRound },
+          { key: "signout", label: "Sign out everywhere", icon: LogOut },
           { key: "deactivate", label: "Deactivate", icon: UserX, danger: true },
         ] as const)
       : ([{ key: "reactivate", label: "Reactivate", icon: UserCheck }] as const);
@@ -214,11 +217,17 @@ function StaffList() {
     }
   }
 
-  function onAction(action: "role" | "password" | "deactivate" | "reactivate", staff: Staff) {
+  function onAction(action: StaffAction, staff: Staff) {
     setNotice(undefined);
     if (action === "role") setRoleFor(staff);
     if (action === "deactivate") setDeactivating(staff);
     if (action === "password") setResetting(staff);
+    if (action === "signout") {
+      void run(
+        () => signOutStaff(staff.id),
+        `${staff.name} is signed out on every device. They can sign in again with their password.`,
+      );
+    }
     if (action === "reactivate") {
       void run(() => reactivateStaff(staff.id), `${staff.name} can sign in again.`);
     }

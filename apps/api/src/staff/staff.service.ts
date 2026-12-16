@@ -285,6 +285,33 @@ export class StaffService {
     });
   }
 
+  /** Signs a staff member out on every device, for example when a phone is lost. */
+  async signOutEverywhere(
+    actor: AuthContext,
+    id: string,
+  ): Promise<{ ended: number }> {
+    return this.tenantDb.run(async (trx) => {
+      const target = await this.find(trx, id);
+      this.assertMayManage(
+        actor,
+        target,
+        'sign yourself out here. Use "Signed-in devices"',
+      );
+      const ended = await trx
+        .updateTable('sessions')
+        .set({ revoked_at: new Date() })
+        .where('user_id', '=', id)
+        .where('revoked_at', 'is', null)
+        .returning('id')
+        .execute();
+      await this.audit(trx, actor, 'staff.signed_out', {
+        staffId: id,
+        count: ended.length,
+      });
+      return { ended: ended.length };
+    });
+  }
+
   private async find(trx: Trx, id: string): Promise<UserRow> {
     // FOR UPDATE: two people editing the same account take turns.
     const row = await trx

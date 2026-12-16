@@ -1,15 +1,18 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Inject,
+  Param,
   Post,
   Req,
   Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
+import { z } from 'zod';
 import { API_ERROR_EXAMPLE, apiErrorSchema } from '../common/api-error.js';
 import { ENV, type Env } from '../config/env.js';
 import {
@@ -37,6 +40,14 @@ import {
 import { AuthService, type ClientInfo, type SignedIn } from './auth.service.js';
 import { type AuthContext, SESSION_COOKIE } from './auth.types.js';
 import { RecoveryService } from './recovery.service.js';
+import {
+  SESSION_EXAMPLE,
+  type SessionInfo,
+  sessionListSchema,
+  SessionsService,
+} from './sessions.service.js';
+
+const sessionIdSchema = z.uuid({ error: 'Invalid session id.' });
 
 function clientInfo(req: Request): ClientInfo {
   return { ip: req.ip, userAgent: req.header('user-agent')?.slice(0, 300) };
@@ -48,6 +59,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly recovery: RecoveryService,
+    private readonly sessions: SessionsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -288,6 +300,60 @@ export class AuthController {
   })
   async resendVerification(@CurrentAuth() auth: AuthContext): Promise<void> {
     await this.recovery.resendVerification(auth);
+  }
+
+  @Get('sessions')
+  @ApiOperation({
+    summary: 'The devices you are signed in on',
+    description: 'Your own sessions only. The current one is first.',
+  })
+  @ApiResponse({
+    status: 200,
+    standardSchema: sessionListSchema,
+    example: { data: [SESSION_EXAMPLE] },
+  })
+  async listSessions(
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<{ data: SessionInfo[] }> {
+    return { data: await this.sessions.list(auth) };
+  }
+
+  @Post('sessions/end-others')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Sign out on every other device',
+    description: 'The device making the request stays signed in.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'How many other sessions were ended.',
+  })
+  async endOtherSessions(
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<{ ended: number }> {
+    return { ended: await this.sessions.endOthers(auth) };
+  }
+
+  @Delete('sessions/:id')
+  @HttpCode(204)
+  @ApiOperation({
+    summary: 'Sign out one of your devices',
+    description: 'Works at once: that device is rejected on its next request.',
+  })
+  @ApiResponse({ status: 204, description: 'Signed out on that device.' })
+  @ApiResponse({
+    status: 404,
+    description: 'Not one of your sessions.',
+    standardSchema: apiErrorSchema,
+  })
+  async endSession(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: sessionIdSchema }) id: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    await this.sessions.end(auth, id);
+    if (id === auth.sessionId)
+      res.clearCookie(SESSION_COOKIE, this.cookieOptions());
   }
 
   private cookieOptions() {
