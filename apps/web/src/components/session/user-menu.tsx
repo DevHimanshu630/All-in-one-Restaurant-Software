@@ -1,6 +1,7 @@
 "use client";
 
-import { LogOut } from "lucide-react";
+import { KeyRound, LogOut } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ROLE_LABELS } from "@/lib/auth";
 import { useSession } from "./session-provider";
@@ -66,6 +67,15 @@ export function UserMenu() {
             </p>
           </div>
           <div className="my-1 border-t border-line" />
+          <Link
+            href="/change-password"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+            className="flex h-10 w-full items-center gap-2.5 rounded-control px-3 text-sm text-ink hover:bg-canvas"
+          >
+            <KeyRound aria-hidden className="size-4 text-muted" />
+            Change password
+          </Link>
           <button
             type="button"
             role="menuitem"

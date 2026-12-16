@@ -15,6 +15,7 @@ import {
   Server,
   Settings,
   Store,
+  Users,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -36,6 +37,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   restaurants: Store,
   subscriptions: CreditCard,
   system: Server,
+  staff: Users,
 };
 
 function Nav({

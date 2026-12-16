@@ -4,6 +4,9 @@ export interface RequestStore {
   requestId: string;
   /** Set by the auth layer once the user is known. */
   userId?: string;
+  /** Where the request came from, for the audit log. */
+  ip?: string;
+  userAgent?: string;
 }
 
 const storage = new AsyncLocalStorage<RequestStore>();

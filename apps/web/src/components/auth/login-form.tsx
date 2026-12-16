@@ -6,7 +6,7 @@ import { type FormEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormAlert } from "@/components/ui/form-alert";
 import { PasswordField, TextField } from "@/components/ui/text-field";
-import { login, nextPath, readFormError } from "@/lib/auth";
+import { homePath, login, nextPath, readFormError } from "@/lib/auth";
 import { AuthShell } from "./auth-shell";
 import { useRedirectIfSignedIn } from "./use-redirect-if-signed-in";
 
@@ -31,8 +31,12 @@ export function LoginForm() {
 
     setSubmitting(true);
     try {
-      await login(identifier, password);
-      router.replace(nextPath(window.location.search));
+      const session = await login(identifier, password);
+      router.replace(
+        session.mustChangePassword
+          ? "/change-password"
+          : nextPath(window.location.search, homePath(session)),
+      );
     } catch (error) {
       const { fields, message, requestId } = readFormError(error);
       setErrors(fields);

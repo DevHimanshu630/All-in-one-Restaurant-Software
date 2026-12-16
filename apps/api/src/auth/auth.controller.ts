@@ -12,8 +12,14 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { API_ERROR_EXAMPLE, apiErrorSchema } from '../common/api-error.js';
 import { ENV, type Env } from '../config/env.js';
-import { CurrentAuth, Public } from './auth.decorators.js';
 import {
+  AllowedBeforePasswordChange,
+  CurrentAuth,
+  Public,
+} from './auth.decorators.js';
+import {
+  type ChangePasswordInput,
+  changePasswordSchema,
   type LoginInput,
   loginSchema,
   SESSION_USER_EXAMPLE,
@@ -110,6 +116,7 @@ export class AuthController {
   }
 
   @Post('logout')
+  @AllowedBeforePasswordChange()
   @HttpCode(204)
   @ApiOperation({
     summary: 'Sign out on this device',
@@ -126,6 +133,7 @@ export class AuthController {
   }
 
   @Get('me')
+  @AllowedBeforePasswordChange()
   @ApiOperation({
     summary: 'The signed-in user, their restaurant and what they may do',
   })
@@ -141,6 +149,29 @@ export class AuthController {
   })
   me(@CurrentAuth() auth: AuthContext): Promise<SessionUser> {
     return this.auth.currentUser(auth);
+  }
+
+  @Post('change-password')
+  @AllowedBeforePasswordChange()
+  @HttpCode(204)
+  @ApiOperation({
+    summary: 'Change your own password',
+    description:
+      'Also used by staff to replace the temporary password they were given. Signs the user out on all other devices.',
+  })
+  @ApiResponse({ status: 204, description: 'Password changed.' })
+  @ApiResponse({
+    status: 400,
+    description: 'Wrong current password, or the new one breaks a rule.',
+    standardSchema: apiErrorSchema,
+    example: API_ERROR_EXAMPLE,
+  })
+  async changePassword(
+    @CurrentAuth() auth: AuthContext,
+    @Body({ schema: changePasswordSchema }) body: ChangePasswordInput,
+    @Req() req: Request,
+  ): Promise<void> {
+    await this.auth.changePassword(auth, body, clientInfo(req));
   }
 
   private cookieOptions() {

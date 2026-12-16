@@ -39,6 +39,9 @@ export interface UsersTable {
   failed_login_count: Generated<number>;
   locked_until: NullableTimestamp;
   last_login_at: NullableTimestamp;
+  must_change_password: Generated<boolean>;
+  deactivated_at: NullableTimestamp;
+  deactivation_reason: string | null;
   created_at: Timestamp;
   updated_at: Timestamp;
 }

@@ -13,6 +13,8 @@ export interface Session {
   };
   tenant: { id: string; name: string };
   permissions: string[];
+  /** True while the user still has the temporary password they were given. */
+  mustChangePassword: boolean;
 }
 
 export interface SignupInput {
@@ -38,6 +40,21 @@ export const login = (identifier: string, password: string) =>
   api<Session>("/auth/login", { method: "POST", body: { identifier, password } });
 
 export const logout = () => api<void>("/auth/logout", { method: "POST" });
+
+export const changePassword = (currentPassword: string, newPassword: string) =>
+  api<void>("/auth/change-password", {
+    method: "POST",
+    body: { currentPassword, newPassword },
+  });
+
+export function can(session: Session, permission: string): boolean {
+  return session.permissions.includes(permission);
+}
+
+/** The first screen a user sees, chosen by what their role may open. */
+export function homePath(session: Session): string {
+  return can(session, "dashboard.view") ? "/dashboard" : "/welcome";
+}
 
 /** The signed-in user, or null when nobody is signed in. */
 export async function fetchSession(signal?: AbortSignal): Promise<Session | null> {
@@ -71,8 +88,8 @@ export function readFormError(error: unknown): {
 }
 
 /** Where to go after signing in: the page the person wanted, if it is ours. */
-export function nextPath(search: string): string {
+export function nextPath(search: string, fallback = "/dashboard"): string {
   const next = new URLSearchParams(search).get("next");
   // Only same-site paths, so a crafted link cannot send people elsewhere.
-  return next && /^\/(?!\/)[\w\-./?=&%]*$/.test(next) ? next : "/dashboard";
+  return next && /^\/(?!\/)[\w\-./?=&%]*$/.test(next) ? next : fallback;
 }

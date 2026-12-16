@@ -123,7 +123,7 @@ describe('Authentication (e2e)', () => {
     it('never returns the password or its hash', () => {
       const text = JSON.stringify(res.body);
       expect(text).not.toContain(PASSWORD);
-      expect(text).not.toMatch(/password|scrypt/i);
+      expect(text).not.toMatch(/password_?hash|scrypt/i);
     });
 
     it('stores only a hash of the password', async () => {

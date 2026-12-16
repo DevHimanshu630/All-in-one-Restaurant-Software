@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { fetchSession, nextPath } from "@/lib/auth";
+import { fetchSession, homePath, nextPath } from "@/lib/auth";
 
 /** Sends someone who is already signed in straight to the app. */
 export function useRedirectIfSignedIn(): void {
@@ -11,7 +11,9 @@ export function useRedirectIfSignedIn(): void {
     const controller = new AbortController();
     fetchSession(controller.signal)
       .then((session) => {
-        if (session) router.replace(nextPath(window.location.search));
+        if (session) {
+          router.replace(nextPath(window.location.search, homePath(session)));
+        }
       })
       .catch(() => undefined);
     return () => controller.abort();
