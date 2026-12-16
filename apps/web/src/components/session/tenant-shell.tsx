@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/layout/app-shell";
 import { TENANT_NAV } from "@/components/layout/nav-items";
+import { can } from "@/lib/auth";
 import { SessionProvider, useSession } from "./session-provider";
 import { UserMenu } from "./user-menu";
 
@@ -11,7 +12,9 @@ function Shell({ children }: { children: ReactNode }) {
   return (
     <AppShell
       title="RMS"
-      navItems={TENANT_NAV}
+      navItems={TENANT_NAV.filter(
+        (item) => !item.permission || can(session, item.permission),
+      )}
       topBarStart={session.tenant.name}
       topBarEnd={<UserMenu />}
     >

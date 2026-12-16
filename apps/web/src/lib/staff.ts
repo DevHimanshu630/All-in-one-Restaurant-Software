@@ -1,0 +1,87 @@
+import { api } from "./api";
+import type { Role, Session } from "./auth";
+
+export interface Staff {
+  id: string;
+  name: string;
+  email: string | null;
+  mobile: string | null;
+  role: Role;
+  status: "active" | "deactivated";
+  mustChangePassword: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+  deactivatedAt: string | null;
+  deactivationReason: string | null;
+}
+
+export interface Page<T> {
+  data: T[];
+  meta: { page: number; pageSize: number; total: number; totalPages: number };
+}
+
+export interface StaffWithPassword {
+  staff: Staff;
+  temporaryPassword: string;
+}
+
+export const ROLES: { value: Role; label: string; description: string }[] = [
+  { value: "owner", label: "Owner", description: "Everything, including the subscription and other owners." },
+  { value: "manager", label: "Manager", description: "Runs the restaurant: staff, menu, billing and reports." },
+  { value: "cashier", label: "Cashier", description: "Billing and orders at the counter." },
+  { value: "waiter", label: "Waiter", description: "Takes and updates orders." },
+  { value: "kitchen", label: "Kitchen", description: "The kitchen screen only." },
+];
+
+export const listStaff = (
+  query: { page: number; q?: string; status?: "active" | "deactivated" },
+  signal?: AbortSignal,
+) =>
+  api<Page<Staff>>("/staff", {
+    signal,
+    query: { page: query.page, pageSize: 20, sort: "name:asc", q: query.q || undefined, status: query.status },
+  });
+
+export const createStaff = (input: { name: string; role: Role; mobile?: string; email?: string }) =>
+  api<StaffWithPassword>("/staff", { method: "POST", body: input });
+
+export const changeStaffRole = (id: string, role: Role) =>
+  api<Staff>(`/staff/${id}/role`, { method: "PATCH", body: { role } });
+
+export const deactivateStaff = (id: string, reason: string) =>
+  api<Staff>(`/staff/${id}/deactivate`, { method: "POST", body: { reason } });
+
+export const reactivateStaff = (id: string) =>
+  api<Staff>(`/staff/${id}/reactivate`, { method: "POST" });
+
+export const resetStaffPassword = (id: string) =>
+  api<StaffWithPassword>(`/staff/${id}/reset-password`, { method: "POST" });
+
+/** What the signed-in user may do to this person. Mirrors the API's rules. */
+export function staffActions(session: Session, staff: Staff) {
+  const isSelf = staff.id === session.user.id;
+  const blockedOwner = staff.role === "owner" && session.user.role !== "owner";
+  const canManage = !isSelf && !blockedOwner;
+  return {
+    canManage,
+    reason: isSelf
+      ? "This is you. Use your own menu at the top right."
+      : blockedOwner
+        ? "Only an owner can change an owner's account."
+        : undefined,
+    /** Roles this user may give out. */
+    assignableRoles: ROLES.filter((r) => r.value !== "owner" || session.user.role === "owner"),
+  };
+}
+
+const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
+
+export function formatDateTime(iso: string | null): string {
+  return iso ? DATE.format(new Date(iso)) : "Never";
+}
+
+/** "+919876543210" → "+91 98765 43210", which is easier to read out. */
+export function formatMobile(mobile: string): string {
+  const match = /^\+91(\d{5})(\d{5})$/.exec(mobile);
+  return match ? `+91 ${match[1]} ${match[2]}` : mobile;
+}

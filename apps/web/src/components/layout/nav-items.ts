@@ -10,26 +10,30 @@ export type NavIcon =
   | "settings"
   | "restaurants"
   | "subscriptions"
-  | "system";
+  | "system"
+  | "staff";
 
 export interface NavItem {
   label: string;
   icon: NavIcon;
   /** Leave out until the screen exists; the item then shows as "Soon". */
   href?: string;
+  /** Hidden from users whose role lacks this permission. */
+  permission?: string;
 }
 
 /** Sidebar of the restaurant (tenant) area. Add `href` as each module ships. */
 export const TENANT_NAV: NavItem[] = [
-  { label: "Dashboard", icon: "dashboard", href: "/dashboard" },
-  { label: "POS & Billing", icon: "pos" },
-  { label: "Orders", icon: "orders" },
-  { label: "Kitchen", icon: "kitchen" },
-  { label: "Tables", icon: "tables" },
-  { label: "Menu", icon: "menu" },
-  { label: "Inventory", icon: "inventory" },
-  { label: "Reports", icon: "reports" },
-  { label: "Settings", icon: "settings" },
+  { label: "Dashboard", icon: "dashboard", href: "/dashboard", permission: "dashboard.view" },
+  { label: "POS & Billing", icon: "pos", permission: "billing.use" },
+  { label: "Orders", icon: "orders", permission: "orders.manage" },
+  { label: "Kitchen", icon: "kitchen", permission: "kitchen.use" },
+  { label: "Tables", icon: "tables", permission: "orders.manage" },
+  { label: "Menu", icon: "menu", permission: "menu.manage" },
+  { label: "Inventory", icon: "inventory", permission: "restaurant.manage" },
+  { label: "Reports", icon: "reports", permission: "reports.view" },
+  { label: "Staff", icon: "staff", href: "/staff", permission: "staff.manage" },
+  { label: "Settings", icon: "settings", permission: "restaurant.manage" },
 ];
 
 /** Sidebar of the platform (super admin) area. */

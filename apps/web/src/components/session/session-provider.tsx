@@ -18,6 +18,8 @@ interface SessionContextValue {
   session: Session;
   /** Signs out on this device and opens the sign-in page. */
   signOut: () => Promise<void>;
+  /** Reads the session again, for example after a password change. */
+  refresh: () => Promise<Session | null>;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -33,9 +35,12 @@ type State =
   | { phase: "ready"; session: Session }
   | { phase: "failed"; message: string };
 
+const CHANGE_PASSWORD = "/change-password";
+
 /**
  * Wraps every signed-in screen. It asks the API who is signed in; nobody
- * means a redirect to the sign-in page. Screens inside it can rely on a
+ * means a redirect to the sign-in page, and a user who still has a temporary
+ * password is sent to choose their own. Screens inside it can rely on a
  * session being present. The API still checks every request: this only
  * decides what the browser shows.
  */
@@ -49,10 +54,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     fetchSession(controller.signal)
       .then((session) => {
-        if (session) {
-          setState({ phase: "ready", session });
-        } else {
+        if (!session) {
           router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+        } else if (session.mustChangePassword && pathname !== CHANGE_PASSWORD) {
+          router.replace(CHANGE_PASSWORD);
+        } else {
+          setState({ phase: "ready", session });
         }
       })
       .catch((error: unknown) => {
@@ -92,9 +99,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     router.replace("/login");
   }, [router]);
 
+  const refresh = useCallback(async () => {
+    const session = await fetchSession();
+    if (session) setState({ phase: "ready", session });
+    return session;
+  }, []);
+
   if (state.phase === "ready") {
     return (
-      <SessionContext.Provider value={{ session: state.session, signOut }}>
+      <SessionContext.Provider value={{ session: state.session, signOut, refresh }}>
         {children}
       </SessionContext.Provider>
     );

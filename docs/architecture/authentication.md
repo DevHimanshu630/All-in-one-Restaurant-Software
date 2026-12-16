@@ -34,9 +34,31 @@ This replaces the access token and refresh token first described in the stories.
 - Reach tenant data only through `TenantDbService.run()`. See `multi-tenancy.md`.
 - Check permissions, never role names. The list and the role mapping are in `apps/api/src/auth/permissions.ts`.
 
+## Staff accounts and roles
+
+- Staff do not sign up. An owner or manager adds them on the Staff screen with a name, a role, and a mobile number or email.
+- The API returns a temporary password once (12 characters, no look-alike letters). It is never stored in readable form and cannot be shown again; a new one can be issued.
+- At first sign-in the person must choose their own password. Until then every endpoint except "who am I", change password and sign out returns 403 `PASSWORD_CHANGE_REQUIRED`.
+- Roles are fixed: owner, manager, cashier, waiter, kitchen. Each role maps to a list of permissions in `apps/api/src/auth/permissions.ts`.
+- An endpoint names the permission it needs with `@RequirePermission('staff.manage')`. A user without it gets 403 `FORBIDDEN`.
+- The role is read on every request, so a role change or a deactivation takes effect on the person's next action, not their next sign-in.
+
+Rules the API enforces on staff management:
+
+| Rule | Why |
+| --- | --- |
+| Nobody changes their own role or deactivates themselves | Prevents locking yourself out or raising your own access |
+| Only an owner can create, change or deactivate an owner | A manager cannot take over the restaurant |
+| A restaurant always keeps one active owner | Someone must always be able to manage it. Checked under a row lock, so two owners acting at once cannot both succeed |
+| A staff member of another restaurant returns 404 | The other restaurant's rows are invisible, and 404 does not confirm they exist |
+
+Deactivating keeps the account and its history, records the reason, and ends every session at once. Reactivating restores the same role.
+
+In the web app the menu shows only what the role may open, and a page opened by typing its address shows "no access". Those are for a clear screen; the API is what enforces the rules.
+
 ## Audit log
 
-The `audit_logs` table records sign-ups, sign-ins, failed sign-ins (with the reason) and sign-outs, with time, IP address and device. Rows are only ever added.
+The `audit_logs` table records sign-ups, sign-ins, failed sign-ins (with the reason), sign-outs, password changes, and every staff action (added, role changed, deactivated with reason, reactivated, new temporary password), with who did it, time, IP address and device. Rows are only ever added.
 
 ## In the web app
 
@@ -49,3 +71,5 @@ The `audit_logs` table records sign-ups, sign-ins, failed sign-ins (with the rea
 - Mobile OTP sign-in (RMS-346) and PIN sign-in at the POS (RMS-342).
 - A limit on sign-in attempts per IP address, in addition to the per-account pause.
 - A "my devices" screen to end other sessions (RMS-24).
+- Letting an owner switch individual permissions on or off for a role (RMS-23). Today the mapping is fixed in code.
+- Inviting staff by email or SMS (RMS-345). Today the owner passes the temporary password on by hand.
