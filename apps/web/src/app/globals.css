@@ -14,10 +14,21 @@
   --color-ink: #16191d;
   --color-muted: #5f6873;
 
-  --color-brand: #c2410c;
-  --color-brand-strong: #9a3412;
-  --color-brand-soft: #fff1e8;
+  /* Brand accent: teal. The stronger shades carry white text at readable contrast. */
+  --color-brand: #0e7c78;
+  --color-brand-strong: #0a625f;
+  --color-brand-soft: #e3f5f4;
   --color-on-brand: #ffffff;
+
+  /* Sidebar (brand palette supplied by the owner) */
+  --color-sidebar: #142d4e;
+  --color-sidebar-logo: #10243e;
+  --color-sidebar-text: #d5dfea;
+  --color-sidebar-icon: #9fb2c9;
+  --color-sidebar-active: #16a6a0;
+  --color-sidebar-active-text: #ffffff;
+  --color-sidebar-hover: #233f60;
+  --color-sidebar-line: #2d4663;
 
   --color-success: #15803d;
   --color-success-soft: #e8f6ec;
