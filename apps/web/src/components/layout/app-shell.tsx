@@ -109,6 +109,7 @@ export function AppShell({
   navItems,
   topBarStart,
   topBarEnd,
+  banner,
   children,
 }: {
   title: string;
@@ -117,6 +118,8 @@ export function AppShell({
   topBarStart?: ReactNode;
   /** Shown in the top bar on the right, for example the user menu. */
   topBarEnd?: ReactNode;
+  /** A notice shown under the top bar on every page. */
+  banner?: ReactNode;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -178,6 +181,7 @@ export function AppShell({
           </div>
           {topBarEnd}
         </header>
+        {banner}
         <main className="flex-1 p-4 lg:p-6">{children}</main>
       </div>
     </div>

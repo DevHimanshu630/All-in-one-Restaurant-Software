@@ -34,6 +34,39 @@ This replaces the access token and refresh token first described in the stories.
 - Reach tenant data only through `TenantDbService.run()`. See `multi-tenancy.md`.
 - Check permissions, never role names. The list and the role mapping are in `apps/api/src/auth/permissions.ts`.
 
+## Emailed links: password reset and email confirmation
+
+Both work the same way and share the `auth_tokens` table.
+
+- The link carries a random 256-bit token. Only its SHA-256 hash is stored, so a copy of the database cannot be used to reset a password.
+- A link works once. Using it is a single database update that only one request can win, so two people opening the same link at once cannot both succeed.
+- Asking for a new link cancels the older ones of the same kind.
+- At most 3 emails of one kind go to one account in 15 minutes.
+- A link stops working if the user is deactivated or the restaurant is suspended.
+
+| | Password reset | Email confirmation |
+| --- | --- | --- |
+| Valid for | 60 minutes | 48 hours |
+| Sent when | Someone submits "Forgot password?" | After sign-up, and on "Send again" |
+| Needs sign-in to use | No | No |
+| After use | New password saved, every session ended, a "password was changed" email sent | Email marked as confirmed |
+
+"Forgot password?" always answers the same way, whether the email is registered, unregistered, deactivated or over the limit. Otherwise the reply could be used to find out which emails have accounts. What really happened is in the audit log.
+
+A password reset also confirms the email, lifts a sign-in pause, and replaces a temporary password.
+
+An unconfirmed email does not limit what the user can do. They see a banner on every page until they confirm. Whether to restrict unconfirmed accounts is an open question on RMS-21.
+
+Staff without an email address cannot use "Forgot password?". Their owner or manager issues a new temporary password from the Staff screen.
+
+### Sending email
+
+`MailService` sends through SMTP, which every email provider supports, so choosing or changing provider is a change to `SMTP_URL` only. Emails are sent in the background: a slow mail server does not slow sign-up, and the time a reply takes does not reveal whether an email was sent.
+
+- Development: `pnpm infra:up` starts a test inbox (Mailpit). Every email is caught there and never leaves the machine. Read them at http://localhost:8025.
+- Tests and CI: `SMTP_URL` is empty, so nothing is sent and emails are kept in memory for the tests to read.
+- Production: set `SMTP_URL`, `MAIL_FROM` and `WEB_URL` (used for the links).
+
 ## Staff accounts and roles
 
 - Staff do not sign up. An owner or manager adds them on the Staff screen with a name, a role, and a mobile number or email.
@@ -67,7 +100,8 @@ The `audit_logs` table records sign-ups, sign-ins, failed sign-ins (with the rea
 
 ## Not built yet
 
-- Email verification (RMS-21) and password reset (RMS-19, RMS-20).
+- Confirming a changed email address. There is no "change my email" feature yet.
+- Password reset by SMS for accounts that have only a mobile number. It needs an SMS provider.
 - Mobile OTP sign-in (RMS-346) and PIN sign-in at the POS (RMS-342).
 - A limit on sign-in attempts per IP address, in addition to the per-account pause.
 - A "my devices" screen to end other sessions (RMS-24).

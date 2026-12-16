@@ -80,6 +80,14 @@ export function LoginForm() {
           onChange={(e) => setPassword(e.target.value)}
           error={errors.password}
         />
+        <div className="-mt-2 text-right">
+          <Link
+            href="/forgot-password"
+            className="text-sm font-medium text-brand hover:text-brand-strong hover:underline"
+          >
+            Forgot password?
+          </Link>
+        </div>
         <Button type="submit" size="lg" loading={submitting} className="w-full">
           {submitting ? "Signing in" : "Sign in"}
         </Button>

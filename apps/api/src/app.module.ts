@@ -6,6 +6,7 @@ import { ConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 
+import { MailModule } from './mail/mail.module.js';
 import { StaffModule } from './staff/staff.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -23,6 +24,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ConfigModule,
     DatabaseModule,
     CacheModule,
+    MailModule,
     AuthModule,
     HealthModule,
     StaffModule,

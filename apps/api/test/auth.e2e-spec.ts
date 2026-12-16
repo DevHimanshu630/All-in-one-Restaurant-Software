@@ -5,6 +5,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { CurrentAuth } from '../src/auth/auth.decorators.js';
 import { AuthModule } from '../src/auth/auth.module.js';
+import { MailModule } from '../src/mail/mail.module.js';
 import type { AuthContext } from '../src/auth/auth.types.js';
 import { CacheModule } from '../src/cache/cache.module.js';
 import { ConfigModule } from '../src/config/config.module.js';
@@ -67,6 +68,7 @@ describe('Authentication (e2e)', () => {
         ConfigModule,
         DatabaseModule,
         CacheModule,
+        MailModule,
         AuthModule,
         HealthModule,
       ],

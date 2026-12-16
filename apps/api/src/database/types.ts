@@ -70,10 +70,24 @@ export interface AuditLogsTable {
   created_at: Timestamp;
 }
 
+export type AuthTokenPurpose = 'password_reset' | 'email_verification';
+
+export interface AuthTokensTable {
+  id: Generated<string>;
+  tenant_id: string;
+  user_id: string;
+  purpose: AuthTokenPurpose;
+  token_hash: string;
+  created_at: Timestamp;
+  expires_at: RequiredTimestamp;
+  used_at: NullableTimestamp;
+}
+
 /** Every table the API can query. Add a table here when a migration creates it. */
 export interface Database {
   tenants: TenantsTable;
   users: UsersTable;
   sessions: SessionsTable;
   audit_logs: AuditLogsTable;
+  auth_tokens: AuthTokensTable;
 }

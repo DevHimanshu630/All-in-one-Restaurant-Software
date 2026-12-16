@@ -29,5 +29,16 @@ services:
       timeout: 3s
       retries: 10
 
+  # Test inbox for development. Every email the API sends is caught here and
+  # never leaves this machine. Read them at http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    environment:
+      MP_MAX_MESSAGES: 500
+
 volumes:
   postgres_data:
