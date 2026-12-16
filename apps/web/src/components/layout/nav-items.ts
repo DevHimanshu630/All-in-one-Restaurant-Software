@@ -33,9 +33,10 @@ export const TENANT_NAV: NavItem[] = [
   { label: "Menu", icon: "menu", permission: "menu.manage" },
   { label: "Inventory", icon: "inventory", permission: "restaurant.manage" },
   { label: "Reports", icon: "reports", permission: "reports.view" },
+  { label: "Outlets", icon: "restaurants", href: "/outlets", permission: "restaurant.manage" },
   { label: "Staff", icon: "staff", href: "/staff", permission: "staff.manage" },
   { label: "Activity", icon: "activity", href: "/activity", permission: "audit.view" },
-  { label: "Settings", icon: "settings", permission: "restaurant.manage" },
+  { label: "Settings", icon: "settings", href: "/settings/restaurant", permission: "restaurant.manage" },
 ];
 
 /** Sidebar of the platform (super admin) area. */

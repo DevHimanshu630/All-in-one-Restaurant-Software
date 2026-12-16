@@ -77,7 +77,12 @@ Check that the API is healthy: open http://localhost:4000/api/v1/health. It repo
 - Screens are grouped by audience in `apps/web/src/app`: `(public)` for pages anyone can open, `(tenant)` for restaurant staff, `(platform)` for the SaaS owner. Each signed-in group uses the shared `AppShell` layout (sidebar and top bar).
 - Call the API only through `api()` from `apps/web/src/lib/api.ts`. It adds the `/api/v1` prefix and turns every failure into one `ApiError` with a `code`, a message and the request ID.
 - Colours, radius and fonts are design tokens in `apps/web/src/app/globals.css`. Use the token classes (`bg-surface`, `text-muted`, `bg-brand`) and the components in `apps/web/src/components/ui`, not raw colours.
+- Wrap the content of every page in `<FreshOnVisit>` (see `apps/web/src/components/fresh-on-visit.tsx`). Next.js keeps a page alive in the background after you leave it, so without this a form would reopen with its old values and a stuck "Saving" button.
 - Only variables that start with `NEXT_PUBLIC_` reach the web app, and everything in them is visible in the browser. Never put a secret in one.
+
+## Restaurant and outlets
+
+A restaurant has one profile and one or more outlets (branches). GST and FSSAI details belong to the outlet. Details: [docs/architecture/restaurant-and-outlets.md](docs/architecture/restaurant-and-outlets.md).
 
 ## Sign-in
 

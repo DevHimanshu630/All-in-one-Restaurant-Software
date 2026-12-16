@@ -50,6 +50,32 @@ const RESET_REASONS: Record<string, string> = {
   account_not_active: "Not sent: the account is not active",
 };
 
+const FIELD_LABELS: Record<string, string> = {
+  name: "name",
+  legalName: "legal name",
+  code: "code",
+  phone: "phone",
+  email: "email",
+  addressLine1: "address",
+  addressLine2: "address line 2",
+  area: "area",
+  city: "city",
+  state: "state",
+  pinCode: "PIN code",
+  pricesIncludeTax: "tax preference",
+  gstType: "GST type",
+  gstin: "GSTIN",
+  fssaiNumber: "FSSAI number",
+  fssaiExpiry: "FSSAI expiry",
+};
+
+/** "Changed: phone, city" from the recorded old and new values. */
+function changedFields(changes: unknown): string | undefined {
+  if (typeof changes !== "object" || changes === null) return undefined;
+  const names = Object.keys(changes).map((key) => FIELD_LABELS[key] ?? key);
+  return names.length > 0 ? `Changed: ${names.join(", ")}` : undefined;
+}
+
 const role = (value: unknown) => ROLE_LABELS[value as Role] ?? String(value ?? "");
 
 /**
@@ -102,6 +128,18 @@ export function describeActivity(
       return { title: `Gave ${staff} a new temporary password`, tone: "warning" };
     case "staff.signed_out":
       return { title: `Signed ${staff} out on every device`, tone: "warning" };
+    case "restaurant.profile_created":
+      return { title: "Completed the restaurant profile", tone: "success" };
+    case "restaurant.updated":
+      return { title: "Updated the restaurant profile", detail: changedFields(d.changes), tone: "neutral" };
+    case "outlet.created":
+      return { title: `Added outlet ${String(d.name ?? "")}`.trim(), detail: d.code ? `Code: ${String(d.code)}` : undefined, tone: "success" };
+    case "outlet.updated":
+      return { title: `Updated outlet ${String(d.name ?? "")}`.trim(), detail: changedFields(d.changes), tone: "neutral" };
+    case "outlet.deactivated":
+      return { title: `Deactivated outlet ${String(d.name ?? "")}`.trim(), detail: d.reason ? `Reason: ${String(d.reason)}` : undefined, tone: "danger" };
+    case "outlet.activated":
+      return { title: `Reactivated outlet ${String(d.name ?? "")}`.trim(), tone: "success" };
     default:
       return { title: entry.action, tone: "neutral" };
   }

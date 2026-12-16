@@ -41,6 +41,16 @@ describe("describeActivity", () => {
     expect(describeActivity(entry("auth.other_sessions_ended", { count: 3 }), nameOf).title).toBe("Signed out 3 other devices");
   });
 
+  it("lists which fields of the profile or an outlet changed", () => {
+    expect(
+      describeActivity(entry("outlet.updated", { name: "Bandra", changes: { phone: { from: "a", to: "b" }, pinCode: { from: "1", to: "2" } } }), nameOf),
+    ).toEqual({ title: "Updated outlet Bandra", detail: "Changed: phone, PIN code", tone: "neutral" });
+    expect(describeActivity(entry("outlet.deactivated", { name: "Bandra", reason: "Renovation" }), nameOf)).toMatchObject({
+      title: "Deactivated outlet Bandra",
+      detail: "Reason: Renovation",
+    });
+  });
+
   it("shows an action it does not know as it is stored", () => {
     expect(describeActivity(entry("billing.refunded"), nameOf).title).toBe("billing.refunded");
   });
