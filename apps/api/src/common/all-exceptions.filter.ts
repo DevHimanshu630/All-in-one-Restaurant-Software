@@ -9,7 +9,7 @@ import {
 import type { Request, Response } from 'express';
 import { TenantContext } from '../database/tenant-context.js';
 import { RequestContext } from '../logging/request-context.js';
-import { type ApiErrorBody, ERROR_CODES } from './api-error.js';
+import { ApiException, type ApiErrorBody, ERROR_CODES } from './api-error.js';
 import { reportError } from './error-reporter.js';
 import { REQUEST_ID_HEADER } from './request-id.middleware.js';
 import { ValidationException } from './validation.exception.js';
@@ -43,6 +43,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       },
     };
 
+    if (exception instanceof ApiException) {
+      body.error.code = exception.code;
+      if (exception.details) body.error.details = exception.details;
+    }
     if (exception instanceof ValidationException) {
       body.error.code = 'VALIDATION_FAILED';
       body.error.details = exception.details;

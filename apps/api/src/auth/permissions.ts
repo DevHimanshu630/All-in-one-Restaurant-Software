@@ -1,0 +1,32 @@
+import type { UserRole } from '../database/types.js';
+
+/**
+ * Everything a user can be allowed to do. Endpoints check a permission,
+ * never a role name, so roles can change (or become custom) without touching
+ * the endpoints. Add a permission here when a module needs one.
+ */
+export const PERMISSIONS = [
+  'dashboard.view',
+  'staff.manage',
+  'restaurant.manage',
+  'billing.use',
+  'orders.manage',
+  'kitchen.use',
+  'menu.manage',
+  'reports.view',
+  'subscription.manage',
+] as const;
+
+export type Permission = (typeof PERMISSIONS)[number];
+
+export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
+  owner: PERMISSIONS,
+  manager: PERMISSIONS.filter((p) => p !== 'subscription.manage'),
+  cashier: ['dashboard.view', 'billing.use', 'orders.manage'],
+  waiter: ['orders.manage'],
+  kitchen: ['kitchen.use'],
+};
+
+export function permissionsFor(role: UserRole): readonly Permission[] {
+  return ROLE_PERMISSIONS[role];
+}

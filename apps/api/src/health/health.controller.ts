@@ -3,6 +3,7 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { type Kysely, sql } from 'kysely';
+import { Public } from '../auth/auth.decorators.js';
 import { CacheService } from '../cache/cache.service.js';
 import { ENV, type Env } from '../config/env.js';
 import { APP_DB } from '../database/database.constants.js';
@@ -29,6 +30,7 @@ const HEALTHY_EXAMPLE: HealthResponse = {
 };
 
 @ApiTags('Health')
+@Public()
 @Controller('health')
 export class HealthController {
   constructor(
