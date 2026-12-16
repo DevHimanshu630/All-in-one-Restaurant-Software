@@ -97,6 +97,16 @@ export class AuthService {
             })
             .returning(['id', 'name'])
             .executeTakeFirstOrThrow();
+          // Every restaurant starts with one outlet, so an owner with a single
+          // location never has to set one up.
+          await trx
+            .insertInto('outlets')
+            .values({
+              tenant_id: tenant.id,
+              name: input.restaurantName,
+              code: 'MAIN',
+            })
+            .execute();
           const user = await trx
             .insertInto('users')
             .values({

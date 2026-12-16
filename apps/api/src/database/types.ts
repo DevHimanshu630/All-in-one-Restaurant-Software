@@ -18,6 +18,17 @@ export interface TenantsTable {
   name: string;
   slug: string;
   status: Generated<TenantStatus>;
+  legal_name: string | null;
+  phone: string | null;
+  email: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  area: string | null;
+  city: string | null;
+  state_code: string | null;
+  pin_code: string | null;
+  prices_include_tax: Generated<boolean>;
+  profile_completed_at: NullableTimestamp;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -83,6 +94,37 @@ export interface AuthTokensTable {
   used_at: NullableTimestamp;
 }
 
+export type OutletStatus = 'active' | 'inactive';
+export type GstType = 'regular' | 'composition' | 'unregistered';
+
+export interface OutletsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  name: string;
+  code: string;
+  phone: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  area: string | null;
+  city: string | null;
+  state_code: string | null;
+  pin_code: string | null;
+  gst_type: Generated<GstType>;
+  gstin: string | null;
+  fssai_number: string | null;
+  /** A calendar date, `YYYY-MM-DD`. */
+  fssai_expiry: ColumnType<
+    string | null,
+    string | null | undefined,
+    string | null
+  >;
+  status: Generated<OutletStatus>;
+  deactivated_at: NullableTimestamp;
+  deactivation_reason: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
 /** Every table the API can query. Add a table here when a migration creates it. */
 export interface Database {
   tenants: TenantsTable;
@@ -90,4 +132,5 @@ export interface Database {
   sessions: SessionsTable;
   audit_logs: AuditLogsTable;
   auth_tokens: AuthTokensTable;
+  outlets: OutletsTable;
 }

@@ -14,6 +14,10 @@ import { PlatformDbService } from './platform-db.service.js';
 import { TenantDbService } from './tenant-db.service.js';
 import type { Database } from './types.js';
 
+// A DATE column is a calendar day, not a moment in time. Returned as a
+// JavaScript Date it would shift by the server's timezone, so keep the text.
+pg.types.setTypeParser(pg.types.builtins.DATE, (value) => value);
+
 function createDb(connectionString: string, max: number): Kysely<Database> {
   const pool = new pg.Pool({ connectionString, max });
   // An idle connection dropping must not crash the process; the next query reconnects.

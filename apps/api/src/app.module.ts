@@ -8,6 +8,8 @@ import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 
 import { MailModule } from './mail/mail.module.js';
+import { OutletsModule } from './outlets/outlets.module.js';
+import { RestaurantModule } from './restaurant/restaurant.module.js';
 import { StaffModule } from './staff/staff.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -30,6 +32,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     HealthModule,
     StaffModule,
     AuditModule,
+    RestaurantModule,
+    OutletsModule,
   ],
 })
 export class AppModule {}

@@ -1,0 +1,60 @@
+# Restaurant profile and outlets
+
+How a restaurant's business details and its branches are stored. Jira: RMS-29 to RMS-40, RMS-348.
+
+## The model
+
+- A **restaurant** is the tenant. Its profile (brand name, legal name, contact, registered address, tax preference) lives on its row in `tenants`, so a tenant has exactly one profile.
+- An **outlet** is a branch. Orders, bills and stock will belong to an outlet. The `outlets` table has `tenant_id` and row-level security like every tenant table.
+- Sign-up creates the first outlet, named after the restaurant, with the code `MAIN`. An owner with one location never has to set one up.
+- A restaurant always keeps at least one active outlet. The check runs under a row lock, so two requests at once cannot both close the last two.
+
+## What lives where
+
+| Detail | Restaurant | Outlet | Why |
+| --- | --- | --- | --- |
+| Brand name, legal name | Yes | Own name and short code | One business, many branches |
+| Address | Registered office | Where the branch is | The outlet's state decides which GST applies |
+| GST type and GSTIN | No | Yes | Branches in different states have different GSTINs |
+| FSSAI licence | No | Yes | A food licence is issued per premises |
+| Menu prices include GST or not | Yes | No | One pricing rule for the whole menu |
+
+## GST rules
+
+- GST type is `regular`, `composition` or `unregistered`. This only records the choice; tax is calculated in the billing module.
+- A registered outlet must have a GSTIN, and an unregistered one must not. The database enforces this too.
+- A GSTIN is checked for its 15-character shape and its check character, so a typing mistake is caught. This cannot tell whether the number is really registered; only the GST portal can.
+- The first two digits of a GSTIN are a state code and must match the state of the outlet's address. The check runs again when only the address changes.
+
+The state list, with GST state codes, is in `apps/api/src/common/india.ts` and `apps/web/src/lib/india.ts`. Change both together.
+
+## Formats
+
+| Field | Rule | Stored as |
+| --- | --- | --- |
+| Phone | Mobile, or landline with area code: 10 digits after removing +91 or a leading 0 | `+91XXXXXXXXXX` |
+| PIN code | 6 digits, not starting with 0 | Text |
+| FSSAI number | 14 digits | Text |
+| FSSAI expiry | A calendar date | `YYYY-MM-DD`, never a timestamp |
+| Outlet code | 2 to 10 letters or digits | Upper case |
+
+Outlet names and codes are unique inside one restaurant, ignoring case, not across the platform.
+
+## Changes and history
+
+- Updates send only the fields being changed. The audit log records each changed field with its old and new value, and nothing when nothing changed.
+- Deactivating an outlet keeps it and its records, with the reason. Reactivating restores it as it was.
+- Bills will copy the details they print at the time they are issued, so later edits here never change a bill already issued.
+
+## Permissions
+
+Both the profile and outlets need the `restaurant.manage` permission: owners and managers. Limiting a manager to their assigned outlets comes with staff assignment (RMS-37).
+
+## Not built yet
+
+- Restaurant logo and the FSSAI licence document: both need file storage (RMS-337).
+- A reminder before the FSSAI licence expires: needs notifications.
+- Operating hours and other outlet settings (RMS-33, RMS-36, RMS-349).
+- Assigning staff to outlets, and the outlet switcher in the top bar (RMS-37, RMS-38).
+- The setup wizard shown after sign-up (RMS-344).
+- Blocking new orders and bills at an inactive outlet: the billing and order modules will check the outlet's status.
