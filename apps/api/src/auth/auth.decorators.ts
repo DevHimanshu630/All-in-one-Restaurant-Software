@@ -4,6 +4,7 @@ import {
   SetMetadata,
 } from '@nestjs/common';
 import type { AuthContext, AuthedRequest } from './auth.types.js';
+import type { Permission } from './permissions.js';
 
 export const IS_PUBLIC = 'auth:public';
 
@@ -18,3 +19,21 @@ export const CurrentAuth = createParamDecorator(
     return auth;
   },
 );
+
+export const REQUIRED_PERMISSION = 'auth:permission';
+
+/**
+ * Names the permission an endpoint needs. A signed-in user whose role does
+ * not include it gets 403.
+ */
+export const RequirePermission = (permission: Permission) =>
+  SetMetadata(REQUIRED_PERMISSION, permission);
+
+export const ALLOWED_BEFORE_PASSWORD_CHANGE = 'auth:before-password-change';
+
+/**
+ * Marks the few endpoints a user may call while they still have a temporary
+ * password. Everything else is blocked until they choose their own.
+ */
+export const AllowedBeforePasswordChange = () =>
+  SetMetadata(ALLOWED_BEFORE_PASSWORD_CHANGE, true);

@@ -20,5 +20,12 @@ export function requestIdMiddleware(
   req.headers[REQUEST_ID_HEADER] = id;
   res.setHeader(REQUEST_ID_HEADER, id);
   // Everything that runs for this request can now read its id (see the logger).
-  RequestContext.run({ requestId: id }, next);
+  RequestContext.run(
+    {
+      requestId: id,
+      ip: req.ip,
+      userAgent: req.header('user-agent')?.slice(0, 300),
+    },
+    next,
+  );
 }

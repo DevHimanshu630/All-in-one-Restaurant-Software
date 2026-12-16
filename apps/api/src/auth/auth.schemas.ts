@@ -42,6 +42,8 @@ export const sessionUserSchema = z.object({
   }),
   tenant: z.object({ id: z.uuid(), name: z.string() }),
   permissions: z.array(z.string()),
+  /** True while the user still has the temporary password they were given. */
+  mustChangePassword: z.boolean(),
 });
 export type SessionUser = z.infer<typeof sessionUserSchema>;
 
@@ -55,4 +57,15 @@ export const SESSION_USER_EXAMPLE: SessionUser = {
   },
   tenant: { id: '3f0c2a1e-9b7d-4c6a-8e5f-1a2b3c4d5e6f', name: 'Spice Garden' },
   permissions: ['dashboard.view', 'billing.use'],
+  mustChangePassword: false,
 };
+
+export const changePasswordSchema = z.object({
+  currentPassword: z
+    .string()
+    .min(1, { error: 'Enter your current password.' })
+    .max(PASSWORD_MAX_LENGTH * 4),
+  // Length and strength are checked in the service.
+  newPassword: z.string().max(PASSWORD_MAX_LENGTH * 4),
+});
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;

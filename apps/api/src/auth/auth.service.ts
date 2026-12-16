@@ -2,7 +2,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ApiException } from '../common/api-error.js';
 import { PlatformDbService } from '../database/platform-db.service.js';
-import type { SignupInput, LoginInput, SessionUser } from './auth.schemas.js';
+import type {
+  ChangePasswordInput,
+  LoginInput,
+  SessionUser,
+  SignupInput,
+} from './auth.schemas.js';
 import {
   type AuthContext,
   LOCK_MS,
@@ -130,7 +135,12 @@ export class AuthService {
               ),
             )
             .execute();
-          return { user, tenant, permissions: [...permissionsFor(user.role)] };
+          return {
+            user,
+            tenant,
+            permissions: [...permissionsFor(user.role)],
+            mustChangePassword: false,
+          };
         });
       return { token, expiresAt, session };
     } catch (error) {
@@ -195,6 +205,7 @@ export class AuthService {
             'users.password_hash',
             'users.failed_login_count',
             'users.locked_until',
+            'users.must_change_password',
             'tenants.name as tenant_name',
             'tenants.status as tenant_status',
           ])
@@ -304,6 +315,7 @@ export class AuthService {
         },
         tenant: { id: user.tenant_id, name: user.tenant_name },
         permissions: [...permissionsFor(user.role)],
+        mustChangePassword: user.must_change_password,
       },
     };
   }
@@ -327,6 +339,7 @@ export class AuthService {
         'sessions.expires_at',
         'sessions.revoked_at',
         'users.role',
+        'users.must_change_password',
         'users.status',
         'tenants.status as tenant_status',
       ])
@@ -355,6 +368,7 @@ export class AuthService {
       tenantId: row.tenant_id,
       sessionId: row.id,
       role: row.role,
+      mustChangePassword: row.must_change_password,
     };
   }
 
@@ -389,6 +403,7 @@ export class AuthService {
         'users.email',
         'users.mobile',
         'users.role',
+        'users.must_change_password',
         'tenants.id as tenant_id',
         'tenants.name as tenant_name',
       ])
@@ -405,6 +420,78 @@ export class AuthService {
       },
       tenant: { id: row.tenant_id, name: row.tenant_name },
       permissions: [...permissionsFor(row.role)],
+      mustChangePassword: row.must_change_password,
     };
+  }
+
+  /**
+   * Replaces the signed-in user's password. Every other device of that user
+   * is signed out, so a password change also locks out anyone who had the
+   * old one.
+   */
+  async changePassword(
+    auth: AuthContext,
+    input: ChangePasswordInput,
+    client: ClientInfo,
+  ): Promise<void> {
+    const db = this.platform.db;
+    const user = await db
+      .selectFrom('users')
+      .select(['id', 'email', 'mobile', 'password_hash'])
+      .where('id', '=', auth.userId)
+      .where('tenant_id', '=', auth.tenantId)
+      .executeTakeFirstOrThrow();
+
+    if (!(await verifyPassword(input.currentPassword, user.password_hash))) {
+      throw new ApiException(
+        400,
+        'VALIDATION_FAILED',
+        'Request validation failed',
+        [
+          {
+            field: 'currentPassword',
+            message: 'This is not your current password.',
+          },
+        ],
+      );
+    }
+    const problem =
+      input.newPassword === input.currentPassword
+        ? 'Choose a password that is different from the current one.'
+        : passwordProblem(input.newPassword, [user.email, user.mobile]);
+    if (problem) {
+      throw new ApiException(
+        400,
+        'VALIDATION_FAILED',
+        'Request validation failed',
+        [{ field: 'newPassword', message: problem }],
+      );
+    }
+
+    const passwordHash = await hashPassword(input.newPassword);
+    await db.transaction().execute(async (trx) => {
+      await trx
+        .updateTable('users')
+        .set({ password_hash: passwordHash, must_change_password: false })
+        .where('id', '=', user.id)
+        .execute();
+      await trx
+        .updateTable('sessions')
+        .set({ revoked_at: new Date() })
+        .where('user_id', '=', user.id)
+        .where('id', '!=', auth.sessionId)
+        .where('revoked_at', 'is', null)
+        .execute();
+      await trx
+        .insertInto('audit_logs')
+        .values({
+          tenant_id: auth.tenantId,
+          user_id: auth.userId,
+          action: 'auth.password_changed',
+          ip: client.ip ?? null,
+          user_agent: client.userAgent ?? null,
+        })
+        .execute();
+    });
   }
 }

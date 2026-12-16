@@ -7,6 +7,8 @@ export interface AuthContext {
   tenantId: string;
   sessionId: string;
   role: UserRole;
+  /** True until a staff member replaces their temporary password. */
+  mustChangePassword: boolean;
 }
 
 export type AuthedRequest = Request & {

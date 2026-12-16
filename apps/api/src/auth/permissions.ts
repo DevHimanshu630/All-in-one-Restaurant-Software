@@ -30,3 +30,11 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
 export function permissionsFor(role: UserRole): readonly Permission[] {
   return ROLE_PERMISSIONS[role];
 }
+
+export const ROLES: readonly UserRole[] = [
+  'owner',
+  'manager',
+  'cashier',
+  'waiter',
+  'kitchen',
+];

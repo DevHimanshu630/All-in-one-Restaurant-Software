@@ -5,8 +5,13 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ApiException } from '../common/api-error.js';
-import { IS_PUBLIC } from './auth.decorators.js';
+import {
+  ALLOWED_BEFORE_PASSWORD_CHANGE,
+  IS_PUBLIC,
+  REQUIRED_PERMISSION,
+} from './auth.decorators.js';
 import type { AuthedRequest } from './auth.types.js';
+import { type Permission, permissionsFor } from './permissions.js';
 
 /**
  * Applied to every endpoint. An endpoint is private unless it is marked
@@ -27,6 +32,33 @@ export class AuthGuard implements CanActivate {
     if (req.authError) throw req.authError;
     if (!req.auth) {
       throw new ApiException(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+    }
+
+    const targets = [context.getHandler(), context.getClass()];
+    if (
+      req.auth.mustChangePassword &&
+      !this.reflector.getAllAndOverride<boolean>(
+        ALLOWED_BEFORE_PASSWORD_CHANGE,
+        targets,
+      )
+    ) {
+      throw new ApiException(
+        403,
+        'PASSWORD_CHANGE_REQUIRED',
+        'Choose your own password before continuing.',
+      );
+    }
+
+    const permission = this.reflector.getAllAndOverride<Permission | undefined>(
+      REQUIRED_PERMISSION,
+      targets,
+    );
+    if (permission && !permissionsFor(req.auth.role).includes(permission)) {
+      throw new ApiException(
+        403,
+        'FORBIDDEN',
+        'You do not have permission to do this.',
+      );
     }
     return true;
   }
