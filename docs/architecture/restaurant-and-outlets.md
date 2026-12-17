@@ -104,3 +104,12 @@ Only changed values are stored, so changing a restaurant default reaches every o
 - `GET /auth/me` returns `outlets`: the **active** outlets the person may work at. The web app shows them in the top-bar switcher and remembers the last choice on the device. A person with none sees a notice on every screen.
 - Staff API: `POST /staff` takes `outletIds` (not needed when the restaurant has one active outlet, and ignored for an owner); `PUT /staff/:id/outlets` replaces the list. A manager can only assign people to outlets the manager works at. Changes are in the audit log as `staff.outlets_changed`.
 - `GET /outlets` returns only the caller's outlets. A non-owner who adds an outlet is assigned to it.
+
+## Setup wizard (RMS-344)
+
+- Sign-up creates the restaurant, its owner and its first outlet in one transaction, then opens `/setup`.
+- Three steps, each saved through the normal endpoints: restaurant details (`PATCH /restaurant`), first outlet with GST and FSSAI (`PATCH /outlets/:id`), then menu prices and business day.
+- `tenants.onboarding_step` (0 to 3) records the last finished step and never goes backwards; `onboarding_completed_at` is set by `POST /restaurant/onboarding/complete`, which needs a complete profile.
+- `GET /auth/me` returns `onboardingComplete`. Until it is true, an owner who signs in lands on the wizard at the next unfinished step. The wizard can be left ("Finish later"); the dashboard then shows a reminder.
+- Restaurants that existed before the wizard are marked complete by the migration.
+- Not part of the wizard yet: choosing a plan or trial. That step comes with the subscription stories.

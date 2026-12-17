@@ -167,6 +167,8 @@ export function describeActivity(
       };
     case "outlet.special_day_removed":
       return { title: `Removed special hours for outlet ${String(d.name ?? "")}`.trim(), detail: String(d.date ?? ""), tone: "neutral" };
+    case "restaurant.onboarding_completed":
+      return { title: "Finished setting up the restaurant", tone: "success" };
     case "restaurant.outlet_defaults_updated":
       return { title: "Changed the default outlet settings", detail: changedFields(d.changes), tone: "neutral" };
     default:

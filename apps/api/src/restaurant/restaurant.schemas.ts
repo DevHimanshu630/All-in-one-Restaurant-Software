@@ -51,6 +51,25 @@ export const restaurantSchema = z.object({
 });
 export type Restaurant = z.infer<typeof restaurantSchema>;
 
+/** The steps of the setup wizard, in order. */
+export const ONBOARDING_STEPS = 3;
+
+export const onboardingSchema = z.object({
+  /** Steps finished so far: 0 is not started, 3 is every step. */
+  step: z.number().int().min(0).max(ONBOARDING_STEPS),
+  completed: z.boolean(),
+});
+export type Onboarding = z.infer<typeof onboardingSchema>;
+
+export const setOnboardingStepSchema = z.object({
+  step: z
+    .number({ error: 'Enter the step that was finished.' })
+    .int()
+    .min(1)
+    .max(ONBOARDING_STEPS),
+});
+export type SetOnboardingStepInput = z.infer<typeof setOnboardingStepSchema>;
+
 export const RESTAURANT_EXAMPLE: Restaurant = {
   id: '3f0c2a1e-9b7d-4c6a-8e5f-1a2b3c4d5e6f',
   name: 'Spice Garden',

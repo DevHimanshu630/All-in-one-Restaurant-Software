@@ -34,6 +34,9 @@ export interface TenantsTable {
   profile_completed_at: NullableTimestamp;
   /** Outlet settings changed from the built-in defaults. */
   outlet_defaults: Json;
+  /** Steps of the setup wizard finished so far, 0 to 3. */
+  onboarding_step: Generated<number>;
+  onboarding_completed_at: NullableTimestamp;
   created_at: Timestamp;
   updated_at: Timestamp;
 }

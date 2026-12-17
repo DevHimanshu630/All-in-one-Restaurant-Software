@@ -146,6 +146,84 @@ describe('Restaurant profile and outlets (e2e)', () => {
     await app.close();
   });
 
+  describe('setup wizard progress', () => {
+    const get = (cookie: string) =>
+      http().get('/api/v1/restaurant/onboarding').set('Cookie', cookie);
+    const finish = (cookie: string, step: unknown) =>
+      http()
+        .put('/api/v1/restaurant/onboarding')
+        .set('Cookie', cookie)
+        .send({ step });
+    const complete = (cookie: string) =>
+      http()
+        .post('/api/v1/restaurant/onboarding/complete')
+        .set('Cookie', cookie);
+    const me = async (cookie: string) =>
+      (await http().get('/api/v1/auth/me').set('Cookie', cookie)).body;
+    let fresh: Awaited<ReturnType<typeof signupOwner>>;
+
+    beforeAll(async () => {
+      fresh = await signupOwner('wizard', 'Wizard Wok');
+    });
+
+    it('starts a new restaurant at step 0, not completed', async () => {
+      expect((await get(fresh.cookie)).body).toEqual({
+        step: 0,
+        completed: false,
+      });
+      expect((await me(fresh.cookie)).onboardingComplete).toBe(false);
+    });
+
+    it('remembers the last finished step and never goes backwards', async () => {
+      expect((await finish(fresh.cookie, 2)).body).toEqual({
+        step: 2,
+        completed: false,
+      });
+      expect((await finish(fresh.cookie, 1)).body.step).toBe(2);
+      expect((await get(fresh.cookie)).body.step).toBe(2);
+      for (const bad of [0, 4, 1.5, 'two']) {
+        expect((await finish(fresh.cookie, bad)).status).toBe(400);
+      }
+    });
+
+    it('cannot be completed before the restaurant details are filled in', async () => {
+      const res = await complete(fresh.cookie);
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('ONBOARDING_INCOMPLETE');
+    });
+
+    it('completes once, records it, and tells the session', async () => {
+      await http()
+        .patch('/api/v1/restaurant')
+        .set('Cookie', fresh.cookie)
+        .send(PROFILE)
+        .expect(200);
+      expect((await complete(fresh.cookie)).body).toEqual({
+        step: 3,
+        completed: true,
+      });
+      // A second call changes nothing.
+      expect((await complete(fresh.cookie)).status).toBe(200);
+      expect(
+        await auditOf(fresh.tenantId, 'restaurant.onboarding_completed'),
+      ).toHaveLength(1);
+      expect((await me(fresh.cookie)).onboardingComplete).toBe(true);
+      const login = await http()
+        .post('/api/v1/auth/login')
+        .send({ identifier: email('wizard'), password: PASSWORD });
+      expect(login.body.onboardingComplete).toBe(true);
+    });
+
+    it('is for owners and managers of the same restaurant only', async () => {
+      const waiter = await onboard(fresh.cookie, 'waiter');
+      expect((await get(waiter)).status).toBe(403);
+      expect((await finish(waiter, 1)).status).toBe(403);
+      expect((await complete(waiter)).status).toBe(403);
+      // Another restaurant has its own progress.
+      expect((await get(owner.cookie)).body.completed).toBe(false);
+    });
+  });
+
   describe('restaurant profile', () => {
     const patch = (cookie: string, body: Record<string, unknown>) =>
       http().patch('/api/v1/restaurant').set('Cookie', cookie).send(body);

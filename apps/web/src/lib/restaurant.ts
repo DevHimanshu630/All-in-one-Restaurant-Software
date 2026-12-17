@@ -26,3 +26,15 @@ export const getRestaurant = (signal?: AbortSignal) => api<Restaurant>("/restaur
 
 export const updateRestaurant = (input: RestaurantInput) =>
   api<Restaurant>("/restaurant", { method: "PATCH", body: input });
+
+export interface Onboarding {
+  /** Steps of the setup wizard finished so far, 0 to 3. */
+  step: number;
+  completed: boolean;
+}
+
+export const getOnboarding = (signal?: AbortSignal) => api<Onboarding>("/restaurant/onboarding", { signal });
+
+export const finishOnboardingStep = (step: number) => api<Onboarding>("/restaurant/onboarding", { method: "PUT", body: { step } });
+
+export const completeOnboarding = () => api<Onboarding>("/restaurant/onboarding/complete", { method: "POST" });

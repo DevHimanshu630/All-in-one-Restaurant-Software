@@ -77,7 +77,8 @@ export function SignupForm() {
         mobile: values.mobile.trim() || undefined,
         password: values.password,
       });
-      router.replace("/dashboard");
+      // Straight into the setup wizard: restaurant details, first outlet, bills.
+      router.replace("/setup");
     } catch (error) {
       const { fields, message, requestId } = readFormError(error);
       setErrors(fields);
