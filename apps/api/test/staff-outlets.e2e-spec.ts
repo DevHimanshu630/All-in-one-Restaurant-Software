@@ -13,6 +13,7 @@ import { PlatformDbService } from '../src/database/platform-db.service.js';
 import { JsonLogger } from '../src/logging/json-logger.js';
 import { MailModule } from '../src/mail/mail.module.js';
 import { OutletsModule } from '../src/outlets/outlets.module.js';
+import { RestaurantModule } from '../src/restaurant/restaurant.module.js';
 import { StaffModule } from '../src/staff/staff.module.js';
 
 const RUN = randomUUID().slice(0, 8);
@@ -115,6 +116,7 @@ describe('Staff and outlets (e2e)', () => {
         AuthModule,
         StaffModule,
         AuditModule,
+        RestaurantModule,
         OutletsModule,
       ],
     }).compile();
@@ -242,9 +244,6 @@ describe('Staff and outlets (e2e)', () => {
         send('put', `/outlets/${bandra}/hours`, managerA.cookie, {
           weekly: null,
         }),
-        send('post', `/outlets/${bandra}/deactivate`, managerA.cookie, {
-          reason: 'not mine',
-        }),
         get(`/outlets/${bandra}/settings`, managerA.cookie),
         get(`/outlets/${bandra}/open-status`, managerA.cookie),
       ]);
@@ -327,15 +326,87 @@ describe('Staff and outlets (e2e)', () => {
       }).expect(403);
     });
 
-    it('assigns a manager who adds an outlet to that outlet', async () => {
-      const created = await send(
-        'post',
-        '/outlets',
-        managerA.cookie,
-        outlet('Spice Garden Colaba', 'COL'),
+    it('keeps adding, closing and reopening outlets for owners', async () => {
+      const attempts = await Promise.all([
+        send(
+          'post',
+          '/outlets',
+          managerA.cookie,
+          outlet('Spice Garden Colaba', 'COL'),
+        ),
+        // Even at the manager's own outlet.
+        send('post', `/outlets/${andheri}/deactivate`, managerA.cookie, {
+          reason: 'Closing early',
+        }),
+        send('post', `/outlets/${andheri}/activate`, managerA.cookie),
+        send('post', `/outlets/${bandra}/deactivate`, managerA.cookie, {
+          reason: 'not mine',
+        }),
+      ]);
+      for (const res of attempts) {
+        expect(res.status).toBe(403);
+        expect(res.body.error.code).toBe('FORBIDDEN');
+      }
+      const list = await get('/outlets?pageSize=100', owner.cookie);
+      expect(list.body.data.map((o: { code: string }) => o.code)).not.toContain(
+        'COL',
       );
-      expect(created.status).toBe(201);
-      expect(await myOutlets(managerA.cookie)).toEqual(['AND', 'COL']);
+      expect(await myOutlets(managerA.cookie)).toEqual(['AND']);
+    });
+
+    it("keeps an outlet's code and GST details for owners", async () => {
+      for (const body of [
+        { code: 'ANX' },
+        { gstType: 'composition', gstin: '27AAPFU0939F1ZV' },
+        { phone: '91234 56789', code: 'ANX' },
+      ]) {
+        const res = await send(
+          'patch',
+          `/outlets/${andheri}`,
+          managerA.cookie,
+          body,
+        );
+        expect(res.status).toBe(403);
+        expect(res.body.error.details[0].message).toBe(
+          'Only an owner can change this.',
+        );
+      }
+      // Nothing from the refused requests was saved, not even the phone.
+      const after = await get(`/outlets/${andheri}`, owner.cookie);
+      expect(after.body).toMatchObject({
+        code: 'AND',
+        gstType: 'unregistered',
+        phone: '+919876543210',
+      });
+      // Sending the same code back with other changes is not a change to it.
+      await send('patch', `/outlets/${andheri}`, managerA.cookie, {
+        code: 'AND',
+        area: 'Andheri West',
+      }).expect(200);
+      await send('patch', `/outlets/${andheri}`, owner.cookie, {
+        code: 'ANH',
+      }).expect(200);
+    });
+
+    it('keeps the business profile, the defaults and setup for owners', async () => {
+      // A manager can read them, to see what applies.
+      await get('/restaurant', managerA.cookie).expect(200);
+      await get('/restaurant/outlet-defaults', managerA.cookie).expect(200);
+      const attempts = await Promise.all([
+        send('patch', '/restaurant', managerA.cookie, { name: 'Taken Over' }),
+        send('patch', '/restaurant/outlet-defaults', managerA.cookie, {
+          rounding: 'none',
+        }),
+        send('put', '/restaurant/onboarding', managerA.cookie, { step: 3 }),
+        send('post', '/restaurant/onboarding/complete', managerA.cookie),
+      ]);
+      for (const res of attempts) expect(res.status).toBe(403);
+      const me = await get('/auth/me', managerA.cookie);
+      expect(me.body.permissions).toContain('restaurant.manage');
+      expect(me.body.permissions).not.toContain('business.manage');
+      expect((await get('/auth/me', owner.cookie)).body.permissions).toContain(
+        'business.manage',
+      );
     });
 
     it('leaves an inactive outlet out of the outlets to work at', async () => {

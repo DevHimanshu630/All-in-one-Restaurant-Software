@@ -81,6 +81,7 @@ export class OutletDefaultsController {
   }
 
   @Patch()
+  @RequirePermission('business.manage')
   @ApiOperation({
     summary: 'Change the settings every outlet starts from',
     description:

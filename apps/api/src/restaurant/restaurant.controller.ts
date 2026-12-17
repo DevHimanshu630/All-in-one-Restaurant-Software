@@ -51,6 +51,7 @@ export class RestaurantController {
   }
 
   @Patch()
+  @RequirePermission('business.manage')
   @ApiOperation({
     summary: "Update the restaurant's profile",
     description:
@@ -89,6 +90,7 @@ export class RestaurantController {
   }
 
   @Put('onboarding')
+  @RequirePermission('business.manage')
   @ApiOperation({
     summary: 'Record that a wizard step is finished',
     description: 'Progress never goes backwards.',
@@ -105,6 +107,7 @@ export class RestaurantController {
   }
 
   @Post('onboarding/complete')
+  @RequirePermission('business.manage')
   @HttpCode(200)
   @ApiOperation({
     summary: 'Finish the setup wizard',

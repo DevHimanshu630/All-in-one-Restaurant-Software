@@ -36,7 +36,8 @@ export const TENANT_NAV: NavItem[] = [
   { label: "Outlets", icon: "restaurants", href: "/outlets", permission: "restaurant.manage" },
   { label: "Staff", icon: "staff", href: "/staff", permission: "staff.manage" },
   { label: "Activity", icon: "activity", href: "/activity", permission: "audit.view" },
-  { label: "Settings", icon: "settings", href: "/settings/restaurant", permission: "restaurant.manage" },
+  // The business profile and the defaults for every outlet are the owner's.
+  { label: "Settings", icon: "settings", href: "/settings/restaurant", permission: "business.manage" },
 ];
 
 /** Sidebar of the platform (super admin) area. */

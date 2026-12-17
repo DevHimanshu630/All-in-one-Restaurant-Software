@@ -10,6 +10,7 @@ export const PERMISSIONS = [
   'staff.manage',
   'audit.view',
   'restaurant.manage',
+  'business.manage',
   'billing.use',
   'orders.manage',
   'kitchen.use',
@@ -24,8 +25,16 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   owner: PERMISSIONS,
   // A manager runs the restaurant day to day, but the record of who did what
   // (which includes the manager's own actions) is for owners.
+  //
+  // `business.manage` is the shape of the business itself: its legal and tax
+  // identity, which outlets exist, and the defaults every outlet follows. It
+  // is the owner's. A manager runs the outlets they are assigned to
+  // (`restaurant.manage`): details, opening hours and settings.
   manager: PERMISSIONS.filter(
-    (p) => p !== 'subscription.manage' && p !== 'audit.view',
+    (p) =>
+      p !== 'subscription.manage' &&
+      p !== 'audit.view' &&
+      p !== 'business.manage',
   ),
   cashier: ['dashboard.view', 'billing.use', 'orders.manage'],
   waiter: ['orders.manage'],

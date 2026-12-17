@@ -113,3 +113,18 @@ Only changed values are stored, so changing a restaurant default reaches every o
 - `GET /auth/me` returns `onboardingComplete`. Until it is true, an owner who signs in lands on the wizard at the next unfinished step. The wizard can be left ("Finish later"); the dashboard then shows a reminder.
 - Restaurants that existed before the wizard are marked complete by the migration.
 - Not part of the wizard yet: choosing a plan or trial. That step comes with the subscription stories.
+
+## Owner and manager (who may change what)
+
+Two permissions, both in `permissions.ts`:
+
+| | Owner | Manager |
+|---|---|---|
+| `business.manage`: the shape of the business | yes | **no** |
+| `restaurant.manage`: running an assigned outlet | yes | yes, at assigned outlets |
+
+`business.manage` covers: the restaurant profile, the defaults for all outlets, the setup wizard, adding an outlet, deactivating and reactivating an outlet, and an outlet's **code** and **GST type / GSTIN**.
+
+`restaurant.manage` covers, for an outlet the person is assigned to: its other details (name, phone, address, FSSAI, business day), its opening hours and special days, and its settings.
+
+Reasons: opening or closing a branch and the legal and tax identity are the owner's responsibility (and will count towards the subscription plan); the code is printed on every bill number. A manager can read the profile and defaults, to see what applies. A manager's request that tries to change an owner-only field is refused as a whole (403), so nothing is half-saved.
