@@ -4,6 +4,7 @@ import Link from "next/link";
 import { type FormEvent, useEffect, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { RequirePermission } from "@/components/session/require-permission";
+import { useSession } from "@/components/session/session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormAlert } from "@/components/ui/form-alert";
@@ -11,7 +12,7 @@ import { CheckCards, ChoiceCards, FormSection } from "@/components/ui/form-secti
 import { SaveBar } from "@/components/ui/save-bar";
 import { Spinner } from "@/components/ui/spinner";
 import { TextField } from "@/components/ui/text-field";
-import { readFormError } from "@/lib/auth";
+import { can, readFormError } from "@/lib/auth";
 import {
   billPrefixProblem,
   getOutletDefaults,
@@ -321,14 +322,22 @@ function SettingsForm({ source }: { source: Source }) {
 }
 
 function OutletSettings({ outlet }: { outlet: Outlet }) {
+  const { session } = useSession();
+  // The defaults for every outlet are the owner's to change.
+  const owner = can(session, "business.manage");
   const read = (r: { settings: OutletSettings; defaults: OutletSettings; overridden: SettingKey[] }): Loaded => ({ settings: r.settings, defaults: r.defaults, own: r.overridden });
   return (
     <>
       <p className="mb-4 rounded-card border border-line bg-surface px-5 py-3.5 text-sm text-muted">
-        This outlet follows the restaurant defaults until you change a section here.{" "}
-        <Link href="/settings/outlet-defaults" className="font-medium text-brand hover:text-brand-strong hover:underline">
-          Change the defaults for all outlets
-        </Link>
+        This outlet follows the restaurant defaults until you change a section here.
+        {owner && (
+          <>
+            {" "}
+            <Link href="/settings/outlet-defaults" className="font-medium text-brand hover:text-brand-strong hover:underline">
+              Change the defaults for all outlets
+            </Link>
+          </>
+        )}
       </p>
       <SettingsForm
         source={{
@@ -365,7 +374,7 @@ export function OutletDefaultsPage() {
     return { settings, defaults: settings, own: [] };
   };
   return (
-    <RequirePermission permission="restaurant.manage">
+    <RequirePermission permission="business.manage">
       <div className="mx-auto max-w-4xl">
         <div className="mb-6">
           <Link href="/settings/restaurant" className="text-sm font-medium text-brand hover:text-brand-strong hover:underline">

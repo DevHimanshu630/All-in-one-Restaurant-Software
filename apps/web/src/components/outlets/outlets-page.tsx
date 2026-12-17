@@ -12,7 +12,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { FormAlert } from "@/components/ui/form-alert";
 import { TextField } from "@/components/ui/text-field";
 import { ApiError } from "@/lib/api-client";
-import { readFormError } from "@/lib/auth";
+import { can, readFormError } from "@/lib/auth";
 import { cn } from "@/lib/cn";
 import { formatPhone, stateName } from "@/lib/india";
 import { activateOutlet, deactivateOutlet, GST_LABELS, listOutlets, type Outlet, outletPlace } from "@/lib/outlets";
@@ -30,7 +30,7 @@ type Load = { phase: "loading" } | { phase: "loaded"; page: Page<Outlet> } | { p
 const addLink =
   "inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-control bg-brand px-4 text-sm font-medium text-on-brand hover:bg-brand-strong";
 
-function OutletMenu({ outlet, onToggle }: { outlet: Outlet; onToggle: (outlet: Outlet) => void }) {
+function OutletMenu({ outlet, onToggle }: { outlet: Outlet; onToggle?: (outlet: Outlet) => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -74,7 +74,8 @@ function OutletMenu({ outlet, onToggle }: { outlet: Outlet; onToggle: (outlet: O
             <SlidersHorizontal aria-hidden className="size-4 text-muted" />
             Settings
           </Link>
-          <button
+          {/* Closing and reopening an outlet is the owner's decision. */}
+          {onToggle && <button
             type="button"
             role="menuitem"
             onClick={() => {
@@ -85,14 +86,14 @@ function OutletMenu({ outlet, onToggle }: { outlet: Outlet; onToggle: (outlet: O
           >
             <Power aria-hidden className={cn("size-4", outlet.status === "active" ? "text-danger" : "text-muted")} />
             {outlet.status === "active" ? "Deactivate" : "Reactivate"}
-          </button>
+          </button>}
         </div>
       )}
     </div>
   );
 }
 
-function OutletCard({ outlet, onToggle }: { outlet: Outlet; onToggle: (outlet: Outlet) => void }) {
+function OutletCard({ outlet, onToggle }: { outlet: Outlet; onToggle?: (outlet: Outlet) => void }) {
   const place = outletPlace(outlet, stateName(outlet.state));
   const inactive = outlet.status === "inactive";
   return (
@@ -194,7 +195,9 @@ function DeactivateOutletDialog({ outlet, onClose, onDone }: { outlet: Outlet; o
 
 function OutletList() {
   // The top bar lists the active outlets, so it is read again when one is switched on or off.
-  const { refresh: refreshSession } = useSession();
+  const { session, refresh: refreshSession } = useSession();
+  // Adding, closing and reopening outlets is for owners; a manager works with the outlets they are given.
+  const owner = can(session, "business.manage");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
@@ -242,11 +245,13 @@ function OutletList() {
   return (
     <>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
-        <PageHeader title="Outlets" description="The branches of your restaurant. Each has its own address, tax details, opening hours, settings and staff." />
-        <Link href="/outlets/edit" className={addLink}>
-          <Plus aria-hidden className="size-4" />
-          Add outlet
-        </Link>
+        <PageHeader title="Outlets" description={owner ? "The branches of your restaurant. Each has its own address, tax details, opening hours, settings and staff." : "The outlets you work at. Open one to change its details, opening hours and settings."} />
+        {owner && (
+          <Link href="/outlets/edit" className={addLink}>
+            <Plus aria-hidden className="size-4" />
+            Add outlet
+          </Link>
+        )}
       </div>
 
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -307,8 +312,8 @@ function OutletList() {
             <Store aria-hidden className="size-5" />
           </span>
           <p className="mt-3 font-medium text-ink">{filtered ? "No outlet matches" : "No outlets yet"}</p>
-          <p className="mt-1 text-sm text-muted">{filtered ? "Try a different search or filter." : "Add your first outlet to start."}</p>
-          {!filtered && (
+          <p className="mt-1 text-sm text-muted">{filtered ? "Try a different search or filter." : owner ? "Add your first outlet to start." : "You are not assigned to an outlet yet. Ask the owner to assign you to one."}</p>
+          {!filtered && owner && (
             <Link href="/outlets/edit" className={cn(addLink, "mt-4")}>
               <Plus aria-hidden className="size-4" />
               Add outlet
@@ -320,7 +325,7 @@ function OutletList() {
       {page && page.data.length > 0 && (
         <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {page.data.map((outlet) => (
-            <OutletCard key={outlet.id} outlet={outlet} onToggle={(o) => void onToggle(o)} />
+            <OutletCard key={outlet.id} outlet={outlet} onToggle={owner ? (o) => void onToggle(o) : undefined} />
           ))}
         </ul>
       )}

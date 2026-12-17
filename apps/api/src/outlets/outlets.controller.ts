@@ -36,7 +36,8 @@ import { OutletsService } from './outlets.service.js';
 @RequirePermission('restaurant.manage')
 @ApiResponse({
   status: 403,
-  description: 'The role may not manage outlets.',
+  description:
+    'The role may not manage outlets. Adding, deactivating and reactivating an outlet, and changing its code or GST details, are for owners.',
   standardSchema: apiErrorSchema,
 })
 export class OutletsController {
@@ -67,6 +68,7 @@ export class OutletsController {
   }
 
   @Post()
+  @RequirePermission('business.manage')
   @ApiOperation({
     summary: 'Add an outlet',
     description: 'The name and the code must be unique inside the restaurant.',
@@ -146,6 +148,7 @@ export class OutletsController {
   }
 
   @Post(':id/deactivate')
+  @RequirePermission('business.manage')
   @HttpCode(200)
   @ApiOperation({
     summary: 'Close an outlet',
@@ -172,6 +175,7 @@ export class OutletsController {
   }
 
   @Post(':id/activate')
+  @RequirePermission('business.manage')
   @HttpCode(200)
   @ApiOperation({
     summary: 'Reopen an outlet',

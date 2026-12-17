@@ -204,7 +204,7 @@ function ProfileForm() {
 
 export function RestaurantProfilePage() {
   return (
-    <RequirePermission permission="restaurant.manage">
+    <RequirePermission permission="business.manage">
       <div className="mx-auto max-w-4xl">
         <div className="mb-6">
           <PageHeader title="Restaurant profile" description="Your business details. They appear on bills and reports." />

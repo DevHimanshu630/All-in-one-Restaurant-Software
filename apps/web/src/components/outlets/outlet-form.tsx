@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { RequirePermission } from "@/components/session/require-permission";
+import { useSession } from "@/components/session/session-provider";
 import { AddressFields } from "@/components/ui/address-fields";
 import { Button } from "@/components/ui/button";
 import { FormAlert } from "@/components/ui/form-alert";
@@ -12,7 +13,7 @@ import { ChoiceCards, FormSection } from "@/components/ui/form-section";
 import { SaveBar } from "@/components/ui/save-bar";
 import { Spinner } from "@/components/ui/spinner";
 import { TextField } from "@/components/ui/text-field";
-import { readFormError } from "@/lib/auth";
+import { can, readFormError } from "@/lib/auth";
 import { type Address, addressProblems, EMPTY_ADDRESS, formatPhone, fssaiProblem, gstinProblem, phoneProblem, stateName } from "@/lib/india";
 import { createOutlet, getOutlet, GST_TYPES, type GstType, listOutlets, type Outlet, suggestCode, updateOutlet } from "@/lib/outlets";
 import { nameProblem } from "@/lib/validation";
@@ -67,6 +68,9 @@ type Phase = "loading" | "ready" | OutletProblem;
 
 function Form() {
   const router = useRouter();
+  const { session } = useSession();
+  // The code and GST details are the outlet's identity on bills and tax returns: the owner's to set.
+  const owner = can(session, "business.manage");
   const [id, setId] = useState<string>();
   const [phase, setPhase] = useState<Phase>("loading");
   const [original, setOriginal] = useState<Values>(EMPTY);
@@ -134,10 +138,12 @@ function Form() {
       return;
     }
     setSaving(true);
-    const input = { ...values, gstType: values.gstType, gstin: registered ? values.gstin : "" };
+    const { code, gstType, gstin, ...rest } = values;
+    const full = { ...rest, code, gstType: gstType as GstType, gstin: registered ? gstin : "" };
     try {
-      if (id) await updateOutlet(id, input);
-      else await createOutlet(input);
+      // A manager's save leaves out what only an owner may change.
+      if (id) await updateOutlet(id, owner ? full : rest);
+      else await createOutlet(full);
       router.push("/outlets");
     } catch (error) {
       const { fields, message, requestId } = readFormError(error);
@@ -149,6 +155,17 @@ function Form() {
 
   if (phase === "loading") return <Spinner label="Loading" />;
   if (phase !== "ready") return <OutletNotFound problem={phase} />;
+  if (!id && !owner) {
+    return (
+      <div role="alert" className="rounded-card border border-line bg-surface p-8 text-center">
+        <p className="font-medium text-ink">Only an owner can add an outlet</p>
+        <p className="mt-1 text-sm text-muted">Ask the restaurant owner to add it and assign you to it.</p>
+        <Link href="/outlets" className="mt-4 inline-flex h-10 items-center rounded-control border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-canvas">
+          Back to outlets
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -175,7 +192,8 @@ function Form() {
             autoComplete="off"
             autoCapitalize="characters"
             maxLength={10}
-            hint="2 to 10 letters or digits, for example BAN."
+            disabled={!owner}
+            hint={owner ? "2 to 10 letters or digits, for example BAN." : "Only an owner can change the code."}
             {...field("code")}
             onChange={(e) => {
               setCodeTouched(true);
@@ -190,6 +208,8 @@ function Form() {
         </FormSection>
 
         <FormSection title="GST" description="Branches in different states have different GST numbers, so each outlet has its own. Check with your accountant if unsure.">
+          {owner ? (
+            <>
           <ChoiceCards legend="GST registration" name="gstType" options={GST_TYPES} value={values.gstType} onChange={(v) => set("gstType", v)} error={errors.gstType} />
           {registered && (
             <TextField
@@ -203,6 +223,22 @@ function Form() {
               {...field("gstin")}
               onChange={(e) => set("gstin", e.target.value.toUpperCase())}
             />
+          )}
+            </>
+          ) : (
+            <dl className="space-y-2 rounded-control bg-canvas p-3 text-sm ring-1 ring-line sm:col-span-2">
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">GST registration</dt>
+                <dd className="text-right text-ink">{GST_TYPES.find((t) => t.value === values.gstType)?.label ?? "Not set"}</dd>
+              </div>
+              {values.gstin && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted">GSTIN</dt>
+                  <dd className="text-right font-mono text-ink">{values.gstin}</dd>
+                </div>
+              )}
+              <p className="border-t border-line pt-2 text-muted">Only an owner can change GST details.</p>
+            </dl>
           )}
         </FormSection>
 

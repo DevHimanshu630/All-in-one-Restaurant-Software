@@ -431,7 +431,7 @@ interface Loaded {
 export function SetupWizard() {
   const router = useRouter();
   const { session, refresh } = useSession();
-  const allowed = can(session, "restaurant.manage");
+  const allowed = can(session, "business.manage");
   const [data, setData] = useState<Loaded>();
   const [failed, setFailed] = useState(false);
   /** 0 to 2 are the steps; 3 is the finished screen. */

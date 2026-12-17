@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Selectable, Transaction } from 'kysely';
 import type { AuthContext } from '../auth/auth.types.js';
+import { permissionsFor } from '../auth/permissions.js';
 import { ApiException } from '../common/api-error.js';
 import { diff } from '../common/changes.js';
 import { type StateCode, stateName } from '../common/india.js';
@@ -66,6 +67,9 @@ function toOutlet(row: Row): Outlet {
     createdAt: row.created_at.toISOString(),
   };
 }
+
+/** Outlet fields a manager can see but only an owner can change. */
+const OWNER_ONLY_FIELDS = ['code', 'gstType', 'gstin'] as const;
 
 const fieldError = (field: string, message: string) =>
   new ApiException(400, 'VALIDATION_FAILED', 'Request validation failed', [
@@ -213,17 +217,6 @@ export class OutletsService {
           })
           .returningAll()
           .executeTakeFirstOrThrow();
-        // Whoever adds an outlet can work with it; an owner already can.
-        if (actor.role !== 'owner') {
-          await trx
-            .insertInto('user_outlets')
-            .values({
-              tenant_id: actor.tenantId,
-              user_id: actor.userId,
-              outlet_id: row.id,
-            })
-            .execute();
-        }
         await this.audit(trx, actor, 'outlet.created', {
           outletId: row.id,
           name: row.name,
@@ -257,6 +250,24 @@ export class OutletsService {
         }
         const changes = diff(beforeFields, input);
         if (Object.keys(changes).length === 0) return toOutlet(before);
+
+        // The code is printed on every bill and the GST details are the
+        // outlet's tax identity: a manager edits the rest, an owner these.
+        const ownerOnly = OWNER_ONLY_FIELDS.filter((field) => field in changes);
+        if (
+          ownerOnly.length > 0 &&
+          !permissionsFor(actor.role).includes('business.manage')
+        ) {
+          throw new ApiException(
+            403,
+            'FORBIDDEN',
+            'Only an owner can change the outlet code or GST details.',
+            ownerOnly.map((field) => ({
+              field,
+              message: 'Only an owner can change this.',
+            })),
+          );
+        }
 
         // Check GST against the values as they will be after this save.
         checkGst(
