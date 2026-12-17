@@ -36,6 +36,9 @@ const COLUMNS = {
   gstin: 'gstin',
   fssaiNumber: 'fssai_number',
   fssaiExpiry: 'fssai_expiry',
+  timezone: 'timezone',
+  currency: 'currency',
+  businessDayStart: 'business_day_start',
 } as const satisfies Record<keyof UpdateOutletInput, keyof Row>;
 
 function toOutlet(row: Row): Outlet {
@@ -54,6 +57,9 @@ function toOutlet(row: Row): Outlet {
     gstin: row.gstin,
     fssaiNumber: row.fssai_number,
     fssaiExpiry: row.fssai_expiry,
+    timezone: row.timezone,
+    currency: row.currency,
+    businessDayStart: row.business_day_start,
     status: row.status,
     deactivatedAt: row.deactivated_at?.toISOString() ?? null,
     deactivationReason: row.deactivation_reason,
@@ -159,6 +165,15 @@ export class OutletsService {
     checkGst(input.gstType, input.gstin ?? null, input.state);
     try {
       return await this.tenantDb.run(async (trx) => {
+        // A new branch starts with the hours and business day of the first
+        // one, which most branches of a restaurant share.
+        const first = await trx
+          .selectFrom('outlets')
+          .select(['timezone', 'business_day_start', 'opening_hours'])
+          .orderBy('created_at')
+          .orderBy('id')
+          .limit(1)
+          .executeTakeFirst();
         const row = await trx
           .insertInto('outlets')
           .values({
@@ -176,6 +191,13 @@ export class OutletsService {
             gstin: input.gstin ?? null,
             fssai_number: input.fssaiNumber ?? null,
             fssai_expiry: input.fssaiExpiry ?? null,
+            timezone: input.timezone ?? first?.timezone,
+            currency: input.currency,
+            business_day_start:
+              input.businessDayStart ?? first?.business_day_start,
+            opening_hours: first?.opening_hours
+              ? JSON.stringify(first.opening_hours)
+              : null,
           })
           .returningAll()
           .executeTakeFirstOrThrow();

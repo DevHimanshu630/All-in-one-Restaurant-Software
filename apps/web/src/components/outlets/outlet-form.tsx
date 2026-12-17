@@ -17,6 +17,7 @@ import { readFormError } from "@/lib/auth";
 import { type Address, addressProblems, EMPTY_ADDRESS, formatPhone, fssaiProblem, gstinProblem, phoneProblem, stateName } from "@/lib/india";
 import { createOutlet, getOutlet, GST_TYPES, type GstType, listOutlets, type Outlet, suggestCode, updateOutlet } from "@/lib/outlets";
 import { nameProblem } from "@/lib/validation";
+import { OutletHeader } from "./outlet-tabs";
 
 interface Values extends Address {
   name: string;
@@ -26,9 +27,10 @@ interface Values extends Address {
   gstin: string;
   fssaiNumber: string;
   fssaiExpiry: string;
+  businessDayStart: string;
 }
 
-const EMPTY: Values = { ...EMPTY_ADDRESS, name: "", code: "", phone: "", gstType: "", gstin: "", fssaiNumber: "", fssaiExpiry: "" };
+const EMPTY: Values = { ...EMPTY_ADDRESS, name: "", code: "", phone: "", gstType: "", gstin: "", fssaiNumber: "", fssaiExpiry: "", businessDayStart: "00:00" };
 
 const toValues = (o: Outlet): Values => ({
   name: o.name,
@@ -44,6 +46,7 @@ const toValues = (o: Outlet): Values => ({
   gstin: o.gstin ?? "",
   fssaiNumber: o.fssaiNumber ?? "",
   fssaiExpiry: o.fssaiExpiry ?? "",
+  businessDayStart: o.businessDayStart,
 });
 
 function validate(values: Values): Partial<Record<keyof Values, string>> {
@@ -55,6 +58,7 @@ function validate(values: Values): Partial<Record<keyof Values, string>> {
     gstType: values.gstType ? undefined : "Choose a GST type.",
     gstin: values.gstType && values.gstType !== "unregistered" ? gstinProblem(values.gstin, values.state || undefined) : undefined,
     fssaiNumber: values.fssaiNumber.trim() ? fssaiProblem(values.fssaiNumber) : undefined,
+    businessDayStart: /^([01]\d|2[0-3]):[0-5]\d$/.test(values.businessDayStart) && values.businessDayStart <= "12:00" ? undefined : "Choose a time between midnight and noon.",
   };
   for (const key of Object.keys(problems) as (keyof Values)[]) if (!problems[key]) delete problems[key];
   return problems;
@@ -86,7 +90,7 @@ function Form() {
       : // A new outlet starts with the GST details of the first one, which most branches share.
         listOutlets({ page: 1, pageSize: 1, sort: "createdAt:asc" }, controller.signal).then((page) => {
           const first = page.data[0];
-          const start = first ? { ...EMPTY, gstType: first.gstType, gstin: first.gstin ?? "" } : EMPTY;
+          const start = first ? { ...EMPTY, gstType: first.gstType, gstin: first.gstin ?? "", businessDayStart: first.businessDayStart } : EMPTY;
           setOriginal(start);
           setValues(start);
         });
@@ -161,17 +165,18 @@ function Form() {
 
   return (
     <>
-      <div className="mb-6">
-        <Link href="/outlets" className="text-sm font-medium text-brand hover:text-brand-strong hover:underline">
-          ← Outlets
-        </Link>
-        <div className="mt-2">
-          <PageHeader
-            title={id ? `Edit ${original.name}` : "Add outlet"}
-            description={id ? "Changes apply to new bills. Bills already issued keep their details." : "A branch of your restaurant, with its own address and tax details."}
-          />
+      {id ? (
+        <OutletHeader outlet={{ id, name: original.name }} tab="details" description="Changes apply to new bills. Bills already issued keep their details." />
+      ) : (
+        <div className="mb-6">
+          <Link href="/outlets" className="text-sm font-medium text-brand hover:text-brand-strong hover:underline">
+            ← Outlets
+          </Link>
+          <div className="mt-2">
+            <PageHeader title="Add outlet" description="A branch of your restaurant, with its own address and tax details. You can set its opening hours and settings after adding it." />
+          </div>
         </div>
-      </div>
+      )}
 
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         {alert && <FormAlert {...alert} />}
@@ -217,6 +222,29 @@ function Form() {
         <FormSection title="Food licence" description="The FSSAI licence number must be shown on bills and menus. You can add it later.">
           <TextField label="FSSAI licence number" optional inputMode="numeric" autoComplete="off" maxLength={14} hint="14 digits." {...field("fssaiNumber")} />
           <TextField label="Licence valid until" optional type="date" {...field("fssaiExpiry")} />
+        </FormSection>
+
+        <FormSection
+          title="Business day"
+          description="When a new day of sales starts. If you serve past midnight, choose a time after you close, so late bills are counted with the evening before."
+        >
+          <TextField
+            label="A new business day starts at"
+            type="time"
+            max="12:00"
+            hint={values.businessDayStart === "00:00" ? "Midnight. Sales are counted by calendar date." : "Bills before this time count for the day before."}
+            {...field("businessDayStart")}
+          />
+          <dl className="space-y-2 self-start rounded-control bg-canvas p-3 text-sm ring-1 ring-line">
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Timezone</dt>
+              <dd className="text-right text-ink">India Standard Time</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Currency</dt>
+              <dd className="text-right text-ink">Indian rupee (₹)</dd>
+            </div>
+          </dl>
         </FormSection>
 
         <SaveBar message={dirty ? "You have changes that are not saved." : undefined}>

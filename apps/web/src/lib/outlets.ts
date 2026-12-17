@@ -18,13 +18,20 @@ export interface Outlet {
   gstin: string | null;
   fssaiNumber: string | null;
   fssaiExpiry: string | null;
+  timezone: string;
+  currency: string;
+  /** Outlet time at which a new business day starts, `HH:MM`. */
+  businessDayStart: string;
   status: "active" | "inactive";
   deactivatedAt: string | null;
   deactivationReason: string | null;
   createdAt: string;
 }
 
-export type OutletInput = Omit<Outlet, "id" | "status" | "deactivatedAt" | "deactivationReason" | "createdAt">;
+export type OutletInput = Omit<
+  Outlet,
+  "id" | "status" | "deactivatedAt" | "deactivationReason" | "createdAt" | "timezone" | "currency" | "businessDayStart"
+> & { businessDayStart?: string };
 
 export const GST_TYPES: { value: GstType; label: string; description: string }[] = [
   { value: "regular", label: "Registered (regular)", description: "You charge GST on bills and show it on the invoice." },

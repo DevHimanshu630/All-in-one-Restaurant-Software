@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { CircleCheck, Info } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
@@ -168,6 +169,16 @@ function ProfileForm() {
           onChange={(v) => set("pricesIncludeTax", v)}
         />
       </FormSection>
+
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface p-5 lg:p-6">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-ink">Defaults for all outlets</h2>
+          <p className="mt-1 text-sm text-muted">Order types, payment methods, bill text and service charge that every outlet starts from.</p>
+        </div>
+        <Link href="/settings/outlet-defaults" className="inline-flex h-10 shrink-0 items-center justify-center rounded-control border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-canvas">
+          Open defaults
+        </Link>
+      </section>
 
       <SaveBar
         message={
