@@ -21,6 +21,8 @@ export interface Session {
   permissions: string[];
   /** The active outlets this person may work at. An owner has all of them. */
   outlets: SessionOutlet[];
+  /** True for an owner, and for a manager who works at every active outlet: they may change the menu all outlets share. */
+  sharedMenuEditor: boolean;
   /** False until the owner has finished the setup wizard. */
   onboardingComplete: boolean;
   /** True while the user still has the temporary password they were given. */

@@ -46,6 +46,11 @@ export const sessionUserSchema = z.object({
   outlets: z.array(
     z.object({ id: z.uuid(), name: z.string(), code: z.string() }),
   ),
+  /**
+   * True when the person may change the menu shared by all outlets: an
+   * owner, or a manager who works at every active outlet.
+   */
+  sharedMenuEditor: z.boolean(),
   /** False until the owner has finished the setup wizard. */
   onboardingComplete: z.boolean(),
   /** True while the user still has the temporary password they were given. */
@@ -72,6 +77,7 @@ export const SESSION_USER_EXAMPLE: SessionUser = {
       code: 'BAN',
     },
   ],
+  sharedMenuEditor: true,
   onboardingComplete: true,
   mustChangePassword: false,
   emailVerified: true,

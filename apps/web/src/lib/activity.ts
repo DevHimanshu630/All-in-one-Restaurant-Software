@@ -54,6 +54,15 @@ const FIELD_LABELS: Record<string, string> = {
   name: "name",
   legalName: "legal name",
   businessDayStart: "business day start",
+  pricePaise: "price",
+  foodType: "food type",
+  categoryId: "category",
+  taxRateId: "GST rate",
+  hsnCode: "HSN code",
+  description: "description",
+  status: "status",
+  rateBps: "rate",
+  isDefault: "default",
   timezone: "timezone",
   currency: "currency",
   orderTypes: "order types",
@@ -167,6 +176,30 @@ export function describeActivity(
       };
     case "outlet.special_day_removed":
       return { title: `Removed special hours for outlet ${String(d.name ?? "")}`.trim(), detail: String(d.date ?? ""), tone: "neutral" };
+    case "menu.category_created":
+      return { title: `Added menu category ${String(d.name ?? "")}`.trim(), tone: "success" };
+    case "menu.category_updated":
+      return { title: `Changed menu category ${String(d.name ?? "")}`.trim(), detail: changedFields(d.changes), tone: "neutral" };
+    case "menu.category_archived":
+      return { title: `Archived menu category ${String(d.name ?? "")}`.trim(), tone: "warning" };
+    case "menu.category_restored":
+      return { title: `Restored menu category ${String(d.name ?? "")}`.trim(), tone: "success" };
+    case "menu.category_deleted":
+      return { title: `Deleted menu category ${String(d.name ?? "")}`.trim(), tone: "danger" };
+    case "menu.categories_reordered":
+      return { title: "Changed the order of the menu categories", tone: "neutral" };
+    case "menu.item_created":
+      return { title: `Added menu item ${String(d.name ?? "")}`.trim(), tone: "success" };
+    case "menu.item_updated":
+      return { title: `Changed menu item ${String(d.name ?? "")}`.trim(), detail: changedFields(d.changes), tone: "neutral" };
+    case "menu.item_archived":
+      return { title: `Archived menu item ${String(d.name ?? "")}`.trim(), tone: "warning" };
+    case "menu.item_restored":
+      return { title: `Restored menu item ${String(d.name ?? "")}`.trim(), tone: "success" };
+    case "menu.tax_rate_created":
+      return { title: `Added GST rate ${String(d.name ?? "")}`.trim(), tone: "success" };
+    case "menu.tax_rate_updated":
+      return { title: `Changed GST rate ${String(d.name ?? "")}`.trim(), detail: changedFields(d.changes), tone: "warning" };
     case "restaurant.onboarding_completed":
       return { title: "Finished setting up the restaurant", tone: "success" };
     case "restaurant.outlet_defaults_updated":

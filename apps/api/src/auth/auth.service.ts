@@ -109,6 +109,20 @@ export class AuthService {
             })
             .returning(['id', 'name', 'code'])
             .executeTakeFirstOrThrow();
+          // The GST rates most restaurants start with; the owner can change them.
+          await trx
+            .insertInto('tax_rates')
+            .values([
+              {
+                tenant_id: tenant.id,
+                name: 'GST 5%',
+                rate_bps: 500,
+                is_default: true,
+              },
+              { tenant_id: tenant.id, name: 'GST 18%', rate_bps: 1800 },
+              { tenant_id: tenant.id, name: 'No GST', rate_bps: 0 },
+            ])
+            .execute();
           const user = await trx
             .insertInto('users')
             .values({
@@ -152,6 +166,7 @@ export class AuthService {
             tenant,
             permissions: [...permissionsFor(user.role)],
             outlets: [outlet],
+            sharedMenuEditor: true,
             onboardingComplete: false,
             mustChangePassword: false,
             emailVerified: false,
@@ -333,6 +348,11 @@ export class AuthService {
         tenant: { id: user.tenant_id, name: user.tenant_name },
         permissions: [...permissionsFor(user.role)],
         outlets: await this.outletsOf(user.tenant_id, user.id, user.role),
+        sharedMenuEditor: await this.sharedMenuEditor(
+          user.tenant_id,
+          user.id,
+          user.role,
+        ),
         onboardingComplete: user.onboarding_completed_at !== null,
         mustChangePassword: user.must_change_password,
         emailVerified: !user.email || user.email_verified_at !== null,
@@ -435,6 +455,30 @@ export class AuthService {
     return query.orderBy('outlets.name').execute();
   }
 
+  /** Mirrors `maySharedMenu` in the menu module, for the screens. */
+  private async sharedMenuEditor(
+    tenantId: string,
+    userId: string,
+    role: UserRole,
+  ): Promise<boolean> {
+    if (role === 'owner') return true;
+    if (role !== 'manager') return false;
+    const missing = await this.platform.db
+      .selectFrom('outlets')
+      .select('outlets.id')
+      .where('outlets.tenant_id', '=', tenantId)
+      .where('outlets.status', '=', 'active')
+      .where('outlets.id', 'not in', (eb) =>
+        eb
+          .selectFrom('user_outlets')
+          .select('user_outlets.outlet_id')
+          .where('user_outlets.user_id', '=', userId),
+      )
+      .limit(1)
+      .executeTakeFirst();
+    return !missing;
+  }
+
   async currentUser(auth: AuthContext): Promise<SessionUser> {
     const row = await this.platform.db
       .selectFrom('users')
@@ -465,6 +509,11 @@ export class AuthService {
       tenant: { id: row.tenant_id, name: row.tenant_name },
       permissions: [...permissionsFor(row.role)],
       outlets: await this.outletsOf(row.tenant_id, row.id, row.role),
+      sharedMenuEditor: await this.sharedMenuEditor(
+        row.tenant_id,
+        row.id,
+        row.role,
+      ),
       onboardingComplete: row.onboarding_completed_at !== null,
       mustChangePassword: row.must_change_password,
       emailVerified: !row.email || row.email_verified_at !== null,
