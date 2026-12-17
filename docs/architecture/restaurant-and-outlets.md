@@ -48,7 +48,7 @@ Outlet names and codes are unique inside one restaurant, ignoring case, not acro
 
 ## Permissions
 
-Both the profile and outlets need the `restaurant.manage` permission: owners and managers. Limiting a manager to their assigned outlets comes with staff assignment (RMS-37).
+Who may change what is described under "Owner and manager" below: the profile is the owner's, and a manager works with the outlets they are assigned to.
 
 ## Not built yet
 
