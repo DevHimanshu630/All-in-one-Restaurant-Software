@@ -128,3 +128,7 @@ Two permissions, both in `permissions.ts`:
 `restaurant.manage` covers, for an outlet the person is assigned to: its other details (name, phone, address, FSSAI, business day), its opening hours and special days, and its settings.
 
 Reasons: opening or closing a branch and the legal and tax identity are the owner's responsibility (and will count towards the subscription plan); the code is printed on every bill number. A manager can read the profile and defaults, to see what applies. A manager's request that tries to change an owner-only field is refused as a whole (403), so nothing is half-saved.
+
+### Which staff a manager sees
+
+An owner sees and manages everyone. A manager sees only the people who share at least one outlet with them, plus the owners (read-only) and themselves. Staff of other outlets do not appear in the list, in search results or in the total, and every action on them (role, password, sign-out, deactivate, outlets) answers 404, exactly as if they did not exist. This follows the assignments at once: assign a person to the manager's outlet and they appear; remove them and they are gone.

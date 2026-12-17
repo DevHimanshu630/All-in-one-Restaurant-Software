@@ -65,7 +65,15 @@ const conflict = (code: string, message: string) =>
 export class StaffService {
   constructor(private readonly tenantDb: TenantDbService) {}
 
-  async list(query: ListStaffQuery): Promise<Paginated<Staff>> {
+  /**
+   * The people the caller may see: everyone for an owner. A manager sees
+   * colleagues who share an outlet with them, the owners (whom they report
+   * to) and themselves, and nobody from other outlets.
+   */
+  async list(
+    actor: AuthContext,
+    query: ListStaffQuery,
+  ): Promise<Paginated<Staff>> {
     const column = { name: 'name', createdAt: 'created_at', role: 'role' }[
       query.sort.field
     ] as 'name' | 'created_at' | 'role';
@@ -73,6 +81,27 @@ export class StaffService {
 
     return this.tenantDb.run(async (trx) => {
       let base = trx.selectFrom('users');
+      if (actor.role !== 'owner') {
+        base = base.where((eb) =>
+          eb.or([
+            eb('role', '=', 'owner'),
+            eb('id', '=', actor.userId),
+            eb(
+              'id',
+              'in',
+              eb
+                .selectFrom('user_outlets as theirs')
+                .innerJoin(
+                  'user_outlets as mine',
+                  'mine.outlet_id',
+                  'theirs.outlet_id',
+                )
+                .select('theirs.user_id')
+                .where('mine.user_id', '=', actor.userId),
+            ),
+          ]),
+        );
+      }
       if (query.status) base = base.where('status', '=', query.status);
       if (query.q) {
         const like = `%${query.q.replace(/[\\%_]/g, '\\$&')}%`;
@@ -194,7 +223,7 @@ export class StaffService {
     role: UserRole,
   ): Promise<Staff> {
     return this.tenantDb.run(async (trx) => {
-      const target = await this.find(trx, id);
+      const target = await this.find(trx, actor, id);
       this.assertMayManage(actor, target, 'change your own role');
       this.assertMayAssign(actor, role);
       if (target.role === role) return this.withOutlets(trx, target);
@@ -222,7 +251,7 @@ export class StaffService {
     reason: string,
   ): Promise<Staff> {
     return this.tenantDb.run(async (trx) => {
-      const target = await this.find(trx, id);
+      const target = await this.find(trx, actor, id);
       this.assertMayManage(actor, target, 'deactivate your own account');
       if (target.status === 'deactivated') return this.withOutlets(trx, target);
       if (target.role === 'owner') await this.assertNotLastOwner(trx, target);
@@ -253,7 +282,7 @@ export class StaffService {
 
   async reactivate(actor: AuthContext, id: string): Promise<Staff> {
     return this.tenantDb.run(async (trx) => {
-      const target = await this.find(trx, id);
+      const target = await this.find(trx, actor, id);
       this.assertMayManage(actor, target, 'reactivate your own account');
       if (target.status === 'active') return this.withOutlets(trx, target);
 
@@ -282,7 +311,7 @@ export class StaffService {
     const password = temporaryPassword();
     const passwordHash = await hashPassword(password);
     return this.tenantDb.run(async (trx) => {
-      const target = await this.find(trx, id);
+      const target = await this.find(trx, actor, id);
       this.assertMayManage(
         actor,
         target,
@@ -320,7 +349,7 @@ export class StaffService {
     id: string,
   ): Promise<{ ended: number }> {
     return this.tenantDb.run(async (trx) => {
-      const target = await this.find(trx, id);
+      const target = await this.find(trx, actor, id);
       this.assertMayManage(
         actor,
         target,
@@ -351,7 +380,7 @@ export class StaffService {
     outletIds: string[],
   ): Promise<Staff> {
     return this.tenantDb.run(async (trx) => {
-      const target = await this.find(trx, id);
+      const target = await this.find(trx, actor, id);
       this.assertMayManage(actor, target, 'change your own outlets');
       if (target.role === 'owner') {
         throw conflict(
@@ -514,7 +543,11 @@ export class StaffService {
     }
   }
 
-  private async find(trx: Trx, id: string): Promise<UserRow> {
+  private async find(
+    trx: Trx,
+    actor: AuthContext,
+    id: string,
+  ): Promise<UserRow> {
     // FOR UPDATE: two people editing the same account take turns.
     const row = await trx
       .selectFrom('users')
@@ -525,6 +558,23 @@ export class StaffService {
     // A user of another restaurant is invisible here, so this is also the
     // answer for "exists, but not yours".
     if (!row) throw notFound();
+    // A manager works with the people of their own outlets. Anyone else is
+    // answered like someone who does not exist, as in the list.
+    if (
+      actor.role !== 'owner' &&
+      row.role !== 'owner' &&
+      row.id !== actor.userId
+    ) {
+      const shared = await trx
+        .selectFrom('user_outlets as theirs')
+        .innerJoin('user_outlets as mine', 'mine.outlet_id', 'theirs.outlet_id')
+        .select('theirs.outlet_id')
+        .where('theirs.user_id', '=', id)
+        .where('mine.user_id', '=', actor.userId)
+        .limit(1)
+        .executeTakeFirst();
+      if (!shared) throw notFound();
+    }
     return row;
   }
 
