@@ -201,6 +201,9 @@ export interface MenuItemsTable {
   price_paise: number;
   tax_rate_id: string | null;
   hsn_code: string | null;
+  /** Hours the item is served, `HH:MM` outlet time; both null for all day. */
+  available_from: string | null;
+  available_to: string | null;
   position: Generated<number>;
   status: Generated<RecordStatus>;
   archived_at: NullableTimestamp;
@@ -266,6 +269,25 @@ export interface MenuPricesTable {
   updated_at: Timestamp;
 }
 
+export interface OutletMenuOffTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  category_id: string | null;
+  item_id: string | null;
+  channel: OrderChannel | null;
+  created_at: Timestamp;
+}
+
+export interface OutletItemUnavailableTable {
+  tenant_id: string;
+  outlet_id: string;
+  item_id: string;
+  until: NullableTimestamp;
+  set_by: string | null;
+  created_at: Timestamp;
+}
+
 /** Every table the API can query. Add a table here when a migration creates it. */
 export interface Database {
   tenants: TenantsTable;
@@ -284,4 +306,6 @@ export interface Database {
   modifier_options: ModifierOptionsTable;
   menu_item_modifier_groups: MenuItemModifierGroupsTable;
   menu_prices: MenuPricesTable;
+  outlet_menu_off: OutletMenuOffTable;
+  outlet_item_unavailable: OutletItemUnavailableTable;
 }

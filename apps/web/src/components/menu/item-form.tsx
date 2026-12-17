@@ -58,6 +58,13 @@ interface Values {
   variants: VariantRow[];
   /** The add-on groups offered with the item, in order. */
   groupIds: string[];
+  /** "all" for all day, or served only between two times. */
+  served: "all" | "hours";
+  from: string;
+  to: string;
+  /** For a new item in a restaurant with several outlets. */
+  soldAt: "all" | "some";
+  outletIds: string[];
 }
 
 interface VariantRow {
@@ -68,7 +75,7 @@ interface VariantRow {
   active: boolean;
 }
 
-const EMPTY: Values = { name: "", categoryId: "", foodType: "", price: "", code: "", description: "", taxRateId: "", hsnCode: "", status: "active", variants: [], groupIds: [] };
+const EMPTY: Values = { name: "", categoryId: "", foodType: "", price: "", code: "", description: "", taxRateId: "", hsnCode: "", status: "active", variants: [], groupIds: [], served: "all", from: "07:00", to: "11:00", soldAt: "all", outletIds: [] };
 
 const toValues = (item: Item): Values => ({
   name: item.name,
@@ -82,9 +89,14 @@ const toValues = (item: Item): Values => ({
   status: item.status,
   variants: item.variants.map((v) => ({ id: v.id, name: v.name, price: rupeesText(v.pricePaise), isDefault: v.isDefault, active: v.status === "active" })),
   groupIds: item.modifierGroupIds,
+  served: item.availableFrom && item.availableTo ? "hours" : "all",
+  from: item.availableFrom ?? "07:00",
+  to: item.availableTo ?? "11:00",
+  soldAt: "all",
+  outletIds: [],
 });
 
-type Errors = Partial<Record<Exclude<keyof Values, "variants" | "groupIds"> | "pricePaise" | "variants", string>> & { rows?: Record<number, { name?: string; price?: string }> };
+type Errors = Partial<Record<Exclude<keyof Values, "variants" | "groupIds" | "outletIds"> | "pricePaise" | "variants" | "outletIds" | "availableFrom" | "availableTo", string>> & { rows?: Record<number, { name?: string; price?: string }> };
 
 function validate(values: Values): Errors {
   const problems: Errors = {
@@ -96,6 +108,12 @@ function validate(values: Values): Errors {
     code: values.code.trim() === "" || /^[A-Za-z0-9]{1,10}$/.test(values.code.trim()) ? undefined : "Use 1 to 10 letters or digits, with no spaces.",
     hsnCode: values.hsnCode.trim() === "" || /^\d{4,8}$/.test(values.hsnCode.trim()) ? undefined : "An HSN/SAC code has 4 to 8 digits.",
   };
+  if (values.served === "hours") {
+    const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!time.test(values.from) || !time.test(values.to)) problems.to = "Enter both times.";
+    else if (values.from === values.to) problems.to = "The two times cannot be the same.";
+  }
+  if (values.soldAt === "some" && values.outletIds.length === 0) problems.outletIds = "Choose at least one outlet.";
   const rows: NonNullable<Errors["rows"]> = {};
   const names = values.variants.map((v) => v.name.trim().toLowerCase());
   values.variants.forEach((variant, index) => {
@@ -281,11 +299,15 @@ function Form() {
       description: values.description,
       taxRateId: values.taxRateId || null,
       hsnCode: values.hsnCode,
+      availableFrom: values.served === "hours" ? values.from : null,
+      availableTo: values.served === "hours" ? values.to : null,
     };
     try {
       // If adding the item worked but a later step failed, a second try must update it, not add it again.
       const target = id ?? created.current;
-      const saved = target ? await updateItem(target, id ? { ...input, status: values.status } : input) : await createItem(input);
+      const saved = target
+        ? await updateItem(target, id ? { ...input, status: values.status } : input)
+        : await createItem(values.soldAt === "some" ? { ...input, outletIds: values.outletIds } : input);
       created.current = saved.id;
       if (JSON.stringify(values.variants) !== JSON.stringify(original.variants)) {
         await setItemVariants(
@@ -296,7 +318,7 @@ function Form() {
       if (values.groupIds.join() !== original.groupIds.join()) await setItemGroups(saved.id, values.groupIds);
       if (then === "another") {
         // Same category, food type and tax: what the next item most often shares.
-        const next = { ...EMPTY, categoryId: values.categoryId, foodType: values.foodType, taxRateId: values.taxRateId, hsnCode: values.hsnCode };
+        const next = { ...EMPTY, categoryId: values.categoryId, foodType: values.foodType, taxRateId: values.taxRateId, hsnCode: values.hsnCode, served: values.served, from: values.from, to: values.to, soldAt: values.soldAt, outletIds: values.outletIds };
         created.current = undefined;
         setOriginal(next);
         setValues(next);
@@ -549,6 +571,76 @@ function Form() {
             )}
           </div>
         </FormSection>
+
+        <FormSection title="Serving hours" description="For an item served only at certain hours, such as breakfast. Outside those hours it is shown as not available when billing.">
+          <ChoiceCards
+            legend="This item is served"
+            name="served"
+            value={values.served}
+            onChange={(v) => set("served", v)}
+            options={[
+              { value: "all", label: "All day", description: "Whenever the outlet is open." },
+              { value: "hours", label: "Only between certain hours", description: "For example breakfast from 7:00 am to 11:00 am." },
+            ]}
+          />
+          {values.served === "hours" && (
+            <>
+              <TextField label="From" name="availableFrom" type="time" value={values.from} onChange={(e) => set("from", e.target.value)} error={errors.from ?? errors.availableFrom} />
+              <TextField
+                label="To"
+                name="availableTo"
+                type="time"
+                value={values.to}
+                onChange={(e) => set("to", e.target.value)}
+                error={errors.to ?? errors.availableTo}
+                hint={values.to < values.from ? "Ends the next day." : undefined}
+              />
+            </>
+          )}
+        </FormSection>
+
+        {!id && session.outlets.length > 1 && (
+          <FormSection title="Outlets" description="Where this item is sold. You can change this later on each outlet's Menu tab.">
+            <ChoiceCards
+              legend="Sold at"
+              name="soldAt"
+              value={values.soldAt}
+              onChange={(v) => set("soldAt", v)}
+              options={[
+                { value: "all", label: "All outlets", description: "Every outlet sells it, including ones you add later." },
+                { value: "some", label: "Only some outlets", description: "It is switched off at the others." },
+              ]}
+            />
+            {values.soldAt === "some" && (
+              <fieldset className="sm:col-span-2">
+                <legend className="mb-1.5 text-sm font-medium text-ink">Outlets that sell it</legend>
+                <div className="space-y-2">
+                  {session.outlets.map((outlet) => {
+                    const selected = values.outletIds.includes(outlet.id);
+                    return (
+                      <label key={outlet.id} className={cn("flex min-h-11 cursor-pointer items-center gap-3 rounded-control border px-3 py-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-brand", selected ? "border-brand bg-brand-soft" : "border-line hover:bg-canvas")}>
+                        <input
+                          type="checkbox"
+                          name="outletIds"
+                          value={outlet.id}
+                          checked={selected}
+                          onChange={() => {
+                            setValues((v) => ({ ...v, outletIds: selected ? v.outletIds.filter((o) => o !== outlet.id) : [...v.outletIds, outlet.id] }));
+                            setErrors((e) => ({ ...e, outletIds: undefined }));
+                          }}
+                          className="size-4 accent-brand"
+                        />
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{outlet.name}</span>
+                        <span className="font-mono text-xs text-muted">{outlet.code}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {errors.outletIds && <p className="mt-1.5 text-sm text-danger">{errors.outletIds}</p>}
+              </fieldset>
+            )}
+          </FormSection>
+        )}
 
         {id && (
           <FormSection title="On the menu" description="Switch an item off to stop it being ordered without archiving it.">

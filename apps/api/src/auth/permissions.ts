@@ -15,6 +15,7 @@ export const PERMISSIONS = [
   'orders.manage',
   'kitchen.use',
   'menu.manage',
+  'menu.availability',
   'reports.view',
   'subscription.manage',
 ] as const;
@@ -36,9 +37,16 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
       p !== 'audit.view' &&
       p !== 'business.manage',
   ),
-  cashier: ['dashboard.view', 'billing.use', 'orders.manage'],
+  // Marking a dish as run out is done by whoever notices first: the
+  // counter or the kitchen.
+  cashier: [
+    'dashboard.view',
+    'billing.use',
+    'orders.manage',
+    'menu.availability',
+  ],
   waiter: ['orders.manage'],
-  kitchen: ['kitchen.use'],
+  kitchen: ['kitchen.use', 'menu.availability'],
 };
 
 export function permissionsFor(role: UserRole): readonly Permission[] {

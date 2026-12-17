@@ -56,6 +56,8 @@ const FIELD_LABELS: Record<string, string> = {
   legalName: "legal name",
   businessDayStart: "business day start",
   pricePaise: "price",
+  availableFrom: "served from",
+  availableTo: "served until",
   foodType: "food type",
   categoryId: "category",
   taxRateId: "GST rate",
@@ -218,6 +220,19 @@ export function describeActivity(
       return { title: `Deleted add-on group ${String(d.name ?? "")}`.trim(), tone: "danger" };
     case "menu.outlet_price_changed":
       return { title: `Changed the price of ${String(d.name ?? "")} at ${String(d.outletName ?? "an outlet")}`, detail: priceChanges(d.prices), tone: "warning" };
+    case "menu.outlet_menu_changed": {
+      const channel = typeof d.channel === "string" ? ` for ${d.channel.replace("_", "-")} orders` : "";
+      const parts = [Number(d.switchedOff) > 0 ? `${String(d.switchedOff)} switched off` : "", Number(d.switchedOn) > 0 ? `${String(d.switchedOn)} switched on` : ""].filter(Boolean);
+      return { title: `Changed what ${String(d.outletName ?? "an outlet")} sells${channel}`, detail: parts.join(", ") || undefined, tone: "neutral" };
+    }
+    case "menu.outlet_menu_copied":
+      return { title: `Copied the menu of ${String(d.fromOutletName ?? "an outlet")} to ${String(d.outletName ?? "an outlet")}`, tone: "warning" };
+    case "menu.channel_menu_copied":
+      return { title: `Copied an order type's menu at ${String(d.outletName ?? "an outlet")}`, detail: `${typeof d.from === "string" ? d.from.replace("_", "-") : "all order types"} → ${String(d.to ?? "").replace("_", "-")}`, tone: "neutral" };
+    case "menu.item_unavailable":
+      return { title: `Marked ${String(d.name ?? "an item")} sold out at ${String(d.outletName ?? "an outlet")}`, detail: d.until ? "For today" : "Until switched back", tone: "warning" };
+    case "menu.item_available":
+      return { title: `Marked ${String(d.name ?? "an item")} back in stock at ${String(d.outletName ?? "an outlet")}`, tone: "success" };
     case "menu.tax_rate_created":
       return { title: `Added GST rate ${String(d.name ?? "")}`.trim(), tone: "success" };
     case "menu.tax_rate_updated":

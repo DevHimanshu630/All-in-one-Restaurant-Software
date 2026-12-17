@@ -104,6 +104,37 @@ export function businessDate(
     : local.date;
 }
 
+/** The instant at which an outlet's clock shows `date` `time`. */
+export function instantOf(date: string, time: string, timeZone: string): Date {
+  // Read the wall clock as if it were UTC, then correct by what the zone
+  // shows at that moment. Twice, so a change of offset near it is handled.
+  const wanted = Date.parse(`${date}T${time}:00Z`);
+  let guess = wanted;
+  for (let i = 0; i < 2; i++) {
+    const shown = localTime(new Date(guess), timeZone);
+    guess += wanted - Date.parse(`${shown.date}T${shown.time}:00Z`);
+  }
+  return new Date(guess);
+}
+
+/** When the business day that is running at `instant` ends. */
+export function businessDayEnd(
+  instant: Date,
+  timeZone: string,
+  dayStart: string,
+): Date {
+  const today = businessDate(instant, timeZone, dayStart);
+  return instantOf(shiftDate(today, 1), dayStart, timeZone);
+}
+
+/** True when a clock time is inside served hours; `to` not after `from` runs past midnight. */
+export function withinHours(time: string, from: string, to: string): boolean {
+  const t = toMinutes(time);
+  const start = toMinutes(from);
+  const end = toMinutes(to);
+  return end > start ? t >= start && t < end : t >= start || t < end;
+}
+
 /** Slots in the order they happen. */
 export const sortSlots = (slots: Slot[]): Slot[] =>
   [...slots].sort((a, b) => toMinutes(a.opens) - toMinutes(b.opens));
