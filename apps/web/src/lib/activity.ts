@@ -1,3 +1,4 @@
+import { formatInr } from "./money";
 import { api } from "./api";
 import { ROLE_LABELS, type Role } from "./auth";
 import type { Page } from "./staff";
@@ -87,6 +88,15 @@ const FIELD_LABELS: Record<string, string> = {
   fssaiNumber: "FSSAI number",
   fssaiExpiry: "FSSAI expiry",
 };
+
+/** "Full: ₹249 → ₹269" for each price an outlet changed. */
+function priceChanges(prices: unknown): string | undefined {
+  if (!Array.isArray(prices)) return undefined;
+  const money = (value: unknown) => (typeof value === "number" ? formatInr(value, { trim: true }) : "menu price");
+  return prices
+    .map((p: { variant?: string | null; channel?: string | null; from?: unknown; to?: unknown }) => `${[p.variant, p.channel?.replace("_", "-")].filter(Boolean).join(", ") || "Price"}: ${money(p.from)} → ${money(p.to)}`)
+    .join("; ");
+}
 
 /** "Changed: phone, city" from the recorded old and new values. */
 function changedFields(changes: unknown): string | undefined {
@@ -196,6 +206,18 @@ export function describeActivity(
       return { title: `Archived menu item ${String(d.name ?? "")}`.trim(), tone: "warning" };
     case "menu.item_restored":
       return { title: `Restored menu item ${String(d.name ?? "")}`.trim(), tone: "success" };
+    case "menu.item_variants_changed":
+      return { title: `Changed the sizes of menu item ${String(d.name ?? "")}`.trim(), tone: "neutral" };
+    case "menu.item_addons_changed":
+      return { title: `Changed the add-ons of menu item ${String(d.name ?? "")}`.trim(), tone: "neutral" };
+    case "menu.addon_group_created":
+      return { title: `Added add-on group ${String(d.name ?? "")}`.trim(), tone: "success" };
+    case "menu.addon_group_updated":
+      return { title: `Changed add-on group ${String(d.name ?? "")}`.trim(), tone: "neutral" };
+    case "menu.addon_group_deleted":
+      return { title: `Deleted add-on group ${String(d.name ?? "")}`.trim(), tone: "danger" };
+    case "menu.outlet_price_changed":
+      return { title: `Changed the price of ${String(d.name ?? "")} at ${String(d.outletName ?? "an outlet")}`, detail: priceChanges(d.prices), tone: "warning" };
     case "menu.tax_rate_created":
       return { title: `Added GST rate ${String(d.name ?? "")}`.trim(), tone: "success" };
     case "menu.tax_rate_updated":

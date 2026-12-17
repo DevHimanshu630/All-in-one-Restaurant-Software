@@ -208,6 +208,64 @@ export interface MenuItemsTable {
   updated_at: Timestamp;
 }
 
+export interface MenuItemVariantsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  item_id: string;
+  name: string;
+  price_paise: number;
+  position: Generated<number>;
+  is_default: Generated<boolean>;
+  status: Generated<RecordStatus>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface ModifierGroupsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  name: string;
+  min_select: Generated<number>;
+  max_select: Generated<number>;
+  status: Generated<RecordStatus>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface ModifierOptionsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  group_id: string;
+  name: string;
+  price_paise: Generated<number>;
+  food_type: FoodType | null;
+  position: Generated<number>;
+  status: Generated<RecordStatus>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface MenuItemModifierGroupsTable {
+  tenant_id: string;
+  item_id: string;
+  group_id: string;
+  position: Generated<number>;
+}
+
+export type OrderChannel = 'dine_in' | 'takeaway' | 'delivery';
+
+export interface MenuPricesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  item_id: string;
+  variant_id: string | null;
+  channel: OrderChannel | null;
+  price_paise: number;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
 /** Every table the API can query. Add a table here when a migration creates it. */
 export interface Database {
   tenants: TenantsTable;
@@ -221,4 +279,9 @@ export interface Database {
   tax_rates: TaxRatesTable;
   menu_categories: MenuCategoriesTable;
   menu_items: MenuItemsTable;
+  menu_item_variants: MenuItemVariantsTable;
+  modifier_groups: ModifierGroupsTable;
+  modifier_options: ModifierOptionsTable;
+  menu_item_modifier_groups: MenuItemModifierGroupsTable;
+  menu_prices: MenuPricesTable;
 }

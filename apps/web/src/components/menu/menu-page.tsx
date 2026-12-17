@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, GripVertical, Info, Pencil, Percent, Plus, Search, Trash2, UtensilsCrossed } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, GripVertical, Info, Pencil, Percent, Plus, Puzzle, Search, Store, Trash2, UtensilsCrossed } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
@@ -25,12 +25,12 @@ import {
   listCategories,
   listItems,
   listTaxRates,
+  priceLabel,
   reorderCategories,
   restoreCategory,
   restoreItem,
   type TaxRate,
 } from "@/lib/menu";
-import { formatInr } from "@/lib/money";
 import type { Page } from "@/lib/staff";
 import { CategoryDialog } from "./category-dialog";
 import { FoodMark } from "./food-mark";
@@ -50,6 +50,13 @@ function shift(categories: Category[], id: string, by: -1 | 1): string[] {
   if (to < 0 || to >= ids.length) return ids;
   [ids[from], ids[to]] = [ids[to], ids[from]];
   return ids;
+}
+
+/** "Half · Full · 2 add-ons": what an item has beyond one price. */
+function extras(item: Item): string {
+  const sizes = item.variants.filter((v) => v.status === "active").map((v) => v.name);
+  const addOns = item.modifierGroupIds.length;
+  return [sizes.length > 1 ? sizes.join(" / ") : "", addOns === 0 ? "" : addOns === 1 ? "1 add-on group" : `${addOns} add-on groups`].filter(Boolean).join(" · ");
 }
 
 /** Why an item cannot be ordered right now, if it cannot. */
@@ -158,16 +165,17 @@ function CategoryList({
   );
 }
 
-function ItemRows({ items, categories, showCategory, editor, onArchive, onRestore }: { items: Item[]; categories: Category[]; showCategory: boolean; editor: boolean; onArchive: (item: Item) => void; onRestore: (item: Item) => void }) {
+function ItemRows({ items, categories, showCategory, editor, outletPrices, onArchive, onRestore }: { items: Item[]; categories: Category[]; showCategory: boolean; editor: boolean; /** True when prices can differ by outlet for this person. */ outletPrices: boolean; onArchive: (item: Item) => void; onRestore: (item: Item) => void }) {
   const actions = (item: Item) =>
-    !editor
-      ? []
-      : item.archived
+    item.archived
+      ? editor
         ? [{ label: "Restore", icon: ArchiveRestore, onSelect: () => onRestore(item) }]
-        : [
-            { label: "Edit", icon: Pencil, href: `/menu/item?id=${item.id}` },
-            { label: "Archive", icon: Archive, onSelect: () => onArchive(item) },
-          ];
+        : []
+      : [
+          ...(editor ? [{ label: "Edit", icon: Pencil, href: `/menu/item?id=${item.id}` }] : []),
+          ...(outletPrices ? [{ label: "Prices by outlet", icon: Store, href: `/menu/prices?id=${item.id}` }] : []),
+          ...(editor ? [{ label: "Archive", icon: Archive, onSelect: () => onArchive(item) }] : []),
+        ];
   const title = (item: Item) =>
     editor && !item.archived ? (
       <Link href={`/menu/item?id=${item.id}`} className="hover:underline">
@@ -207,11 +215,12 @@ function ItemRows({ items, categories, showCategory, editor, onArchive, onRestor
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
                       {item.code && <span className="rounded bg-canvas px-1.5 py-0.5 font-mono text-ink ring-1 ring-line">{item.code}</span>}
                       {showCategory && <span>{item.categoryName}</span>}
+                      {extras(item) && <span>{extras(item)}</span>}
                     </p>
                   </div>
                 </div>
               </td>
-              <td className="whitespace-nowrap px-4 py-3 text-right text-[15px] tabular-nums text-ink">{formatInr(item.pricePaise, { trim: true })}</td>
+              <td className="whitespace-nowrap px-4 py-3 text-right text-[15px] tabular-nums text-ink">{priceLabel(item)}</td>
               <td className="truncate px-4 py-3 text-sm text-muted">{item.tax.name}</td>
               <td className="px-4 py-3"><ItemState item={item} categories={categories} /></td>
               <td className="px-1 py-2"><ActionMenu label={`Actions for ${item.name}`} items={actions(item)} /></td>
@@ -227,11 +236,12 @@ function ItemRows({ items, categories, showCategory, editor, onArchive, onRestor
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-2">
                 <p className="text-[15px] font-medium text-ink">{title(item)}</p>
-                <p className="shrink-0 text-[15px] tabular-nums text-ink">{formatInr(item.pricePaise, { trim: true })}</p>
+                <p className="shrink-0 text-[15px] tabular-nums text-ink">{priceLabel(item)}</p>
               </div>
               <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                 {item.code && <span className="rounded bg-canvas px-1.5 py-0.5 font-mono text-ink ring-1 ring-line">{item.code}</span>}
                 {showCategory && <span>{item.categoryName}</span>}
+                {extras(item) && <span>{extras(item)}</span>}
                 <span>{item.tax.name}</span>
               </p>
               <div className="mt-2"><ItemState item={item} categories={categories} /></div>
@@ -249,6 +259,8 @@ function Menu() {
   // The menu is shared by every outlet, so a manager of one branch may look but not change it.
   const editor = session.sharedMenuEditor;
   const owner = can(session, "business.manage");
+  // With one outlet there is one price. A manager who cannot edit the shared menu works in a restaurant with several outlets.
+  const outletPrices = session.outlets.length > 1 || (!editor && session.outlets.length > 0);
   const [view, setView] = useState<View>("current");
   const [categories, setCategories] = useState<Category[]>();
   const [archivedCategories, setArchivedCategories] = useState<Category[]>([]);
@@ -369,6 +381,10 @@ function Menu() {
               GST rates
             </Link>
           )}
+          <Link href="/menu/addons" className={secondaryLink}>
+            <Puzzle aria-hidden className="size-4" />
+            Add-ons
+          </Link>
           {editor && (
             <>
               <Button variant="secondary" onClick={() => setEditing("new")}>
@@ -389,7 +405,7 @@ function Menu() {
       {!editor && (
         <div className="mb-4 flex gap-2.5 rounded-control border border-line bg-surface p-3 text-sm text-muted">
           <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
-          <p>You can look at the menu here. Because it is shared by every outlet, only the owner, or a manager who works at every outlet, can change it.</p>
+          <p>You can look at the menu here. Because it is shared by every outlet, only the owner, or a manager who works at every outlet, can change it. You can set your own outlet’s prices from the “…” next to an item.</p>
         </div>
       )}
 
@@ -536,6 +552,7 @@ function Menu() {
                 categories={categories}
                 showCategory={view === "archived" || selected === "all"}
                 editor={editor}
+                outletPrices={outletPrices}
                 onArchive={(item) => setConfirm({ kind: "archive-item", item })}
                 onRestore={(item) => void run(() => restoreItem(item.id), `${item.name} is back on the menu.`)}
               />

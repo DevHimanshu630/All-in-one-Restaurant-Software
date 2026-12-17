@@ -627,7 +627,7 @@ export class MenuService {
 
   // --- Helpers ---------------------------------------------------------------
 
-  private async assertSharedMenu(trx: Trx, actor: AuthContext): Promise<void> {
+  async assertSharedMenu(trx: Trx, actor: AuthContext): Promise<void> {
     if (await maySharedMenu(trx, actor)) return;
     throw new ApiException(
       403,
@@ -651,7 +651,7 @@ export class MenuService {
     return row;
   }
 
-  private async item(trx: Trx, id: string, lock = false): Promise<ItemRow> {
+  async item(trx: Trx, id: string, lock = false): Promise<ItemRow> {
     let query = trx.selectFrom('menu_items').selectAll().where('id', '=', id);
     if (lock) query = query.forUpdate();
     const row = await query.executeTakeFirst();
@@ -745,15 +745,29 @@ export class MenuService {
   }
 
   /** Adds to each item its category and the GST it is billed with. */
-  private async toItems(trx: Trx, rows: ItemRow[]): Promise<Item[]> {
+  async toItems(trx: Trx, rows: ItemRow[]): Promise<Item[]> {
     if (rows.length === 0) return [];
-    const [categories, rates] = await Promise.all([
+    const itemIds = rows.map((r) => r.id);
+    const [categories, rates, variants, links] = await Promise.all([
       trx
         .selectFrom('menu_categories')
         .selectAll()
         .where('id', 'in', [...new Set(rows.map((r) => r.category_id))])
         .execute(),
       trx.selectFrom('tax_rates').selectAll().execute(),
+      trx
+        .selectFrom('menu_item_variants')
+        .selectAll()
+        .where('item_id', 'in', itemIds)
+        .orderBy('position')
+        .orderBy('name')
+        .execute(),
+      trx
+        .selectFrom('menu_item_modifier_groups')
+        .select(['item_id', 'group_id'])
+        .where('item_id', 'in', itemIds)
+        .orderBy('position')
+        .execute(),
     ]);
     const categoryOf = new Map(categories.map((c) => [c.id, c]));
     const rateOf = new Map(rates.map((r) => [r.id, r]));
@@ -798,6 +812,18 @@ export class MenuService {
           row.status === 'active' &&
           category.status === 'active' &&
           category.archived_at === null,
+        variants: variants
+          .filter((v) => v.item_id === row.id)
+          .map((v) => ({
+            id: v.id,
+            name: v.name,
+            pricePaise: v.price_paise,
+            isDefault: v.is_default,
+            status: v.status,
+          })),
+        modifierGroupIds: links
+          .filter((l) => l.item_id === row.id)
+          .map((l) => l.group_id),
         createdAt: row.created_at.toISOString(),
       };
     });
@@ -844,7 +870,7 @@ export class MenuService {
     throw error;
   }
 
-  private async audit(
+  async audit(
     trx: Trx,
     actor: AuthContext,
     action: string,
