@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock, MapPin, MoreHorizontal, Pencil, Phone, Plus, Power, Search, SlidersHorizontal, Store } from "lucide-react";
+import { BookOpen, Clock, MapPin, MoreHorizontal, Pencil, Phone, Plus, Power, Search, SlidersHorizontal, Store } from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
@@ -73,6 +73,10 @@ function OutletMenu({ outlet, onToggle }: { outlet: Outlet; onToggle?: (outlet: 
           <Link href={`/outlets/settings?id=${outlet.id}`} role="menuitem" className={cn(item, "text-ink")}>
             <SlidersHorizontal aria-hidden className="size-4 text-muted" />
             Settings
+          </Link>
+          <Link href={`/outlets/menu?id=${outlet.id}`} role="menuitem" className={cn(item, "text-ink")}>
+            <BookOpen aria-hidden className="size-4 text-muted" />
+            Menu
           </Link>
           {/* Closing and reopening an outlet is the owner's decision. */}
           {onToggle && <button

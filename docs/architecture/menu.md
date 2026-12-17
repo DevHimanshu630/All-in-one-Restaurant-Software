@@ -82,3 +82,40 @@ There is no menu cache yet, so there is nothing to refresh after a change; every
 | Categories, items, sizes, add-on groups | yes | yes | read only |
 | GST rates | yes | no | no |
 | An outlet's own prices | any outlet | any outlet | their outlets only |
+
+## What each outlet sells
+
+This is the second layer. It never copies the shared menu; it only records where an outlet differs.
+
+### On and off
+
+- Everything on the shared menu is sold at every outlet until a row in `outlet_menu_off` says otherwise. A new item or a new outlet therefore needs no rows.
+- A row names a category or an item. Without a channel it switches it off for the whole outlet; with a channel (`dine_in`, `takeaway`, `delivery`) for that order type only.
+- Switching a category off hides all its items there. An item that the whole outlet does not sell is off for every order type and cannot be switched on for just one.
+- "Copy from another outlet" replaces the outlet's switches with the other's (prices are not copied). "Copy from another order type" replaces one order type's switches **and prices** with another's; copying from "all order types" clears them.
+- When adding an item, "Sold at: only some outlets" simply writes the off rows for the others.
+
+### Run out today
+
+- `outlet_item_unavailable` holds items an outlet has run out of. `until` is when the item comes back by itself (the end of the outlet's business day, from `businessDayEnd`), or empty for "until someone switches it back". A row whose time has passed is ignored.
+- An item may also have **serving hours** (`available_from`, `available_to` on the item, outlet time): outside them it is "not served now".
+- Needs `menu.availability`: owner, manager, cashier and kitchen, at their own outlets.
+
+### The menu to bill from
+
+`GET /outlets/:outletId/menu?channel=…` is what a billing screen, a QR menu or an order check must use. It returns only what that outlet sells on that channel, with:
+
+- the price it charges there (`resolvePrice`),
+- the GST that applies to each item,
+- its sizes and the add-on groups offered (only those on sale),
+- `available`, `unavailableReason` (`sold_out` or `not_served_now`) and `availableAgainAt`.
+
+Items that are not available are included, so a screen can show them greyed out; items the outlet does not sell are left out. **An order for an item that is not in this menu, or is not available, must be refused** when orders are built.
+
+| Endpoint | Who | Purpose |
+|---|---|---|
+| `GET /outlets/:id/menu` | any staff of the outlet | The menu to bill from |
+| `GET/PUT /outlets/:id/menu-setup` | owner, manager of the outlet | Switches (and, per channel, prices) |
+| `POST /outlets/:id/menu-setup/copy` | owner, manager of both outlets | Copy another outlet's switches |
+| `POST /outlets/:id/menu-setup/copy-channel` | owner, manager of the outlet | Copy one order type to another |
+| `PUT /outlets/:id/availability/:itemId` | owner, manager, cashier, kitchen of the outlet | Sold out / back in stock |

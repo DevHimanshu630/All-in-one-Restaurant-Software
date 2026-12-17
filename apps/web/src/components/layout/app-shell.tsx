@@ -5,6 +5,7 @@ import {
   BookOpen,
   ChartColumn,
   ChefHat,
+  CircleSlash,
   ClipboardList,
   CreditCard,
   History,
@@ -40,6 +41,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   system: Server,
   staff: Users,
   activity: History,
+  availability: CircleSlash,
 };
 
 function Nav({

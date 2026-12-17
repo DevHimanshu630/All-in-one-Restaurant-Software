@@ -47,6 +47,9 @@ export interface Item {
   taxRateId: string | null;
   tax: AppliedTax;
   hsnCode: string | null;
+  /** Hours the item is served, `HH:MM`; both null for all day. */
+  availableFrom: string | null;
+  availableTo: string | null;
   position: number;
   status: RecordStatus;
   archived: boolean;
@@ -115,6 +118,10 @@ export interface ItemInput {
   description: string;
   taxRateId: string | null;
   hsnCode: string;
+  availableFrom: string | null;
+  availableTo: string | null;
+  /** For a new item: the outlets that sell it. Left out, every outlet does. */
+  outletIds?: string[];
   status?: RecordStatus;
 }
 
