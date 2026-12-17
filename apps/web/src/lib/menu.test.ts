@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRate, parseRate, parseRupees, priceProblem, priceWithTax, rupeesText, taxLine } from "./menu";
+import { formatRate, groupRule, optionsLine, parseRate, parseRupees, priceLabel, priceProblem, priceWithTax, rupeesText, taxLine } from "./menu";
 
 describe("menu helpers", () => {
   it("shows rates as percentages", () => {
@@ -54,5 +54,29 @@ describe("menu helpers", () => {
     expect(priceWithTax(10000, 500, false)).toBe("The guest pays ₹105.00 with GST at 5%.");
     expect(priceWithTax(10500, 500, true)).toBe("Includes ₹5.00 GST at 5%.");
     expect(priceWithTax(10000, 0, false)).toBe("No GST is charged on this item.");
+  });
+
+  it("puts an add-on rule in words", () => {
+    expect(groupRule({ minSelect: 0, maxSelect: 1 })).toBe("Optional, choose 1");
+    expect(groupRule({ minSelect: 0, maxSelect: 3 })).toBe("Optional, up to 3");
+    expect(groupRule({ minSelect: 1, maxSelect: 1 })).toBe("Must choose 1");
+    expect(groupRule({ minSelect: 1, maxSelect: 2 })).toBe("Must choose 1 to 2");
+  });
+
+  it("lists the options of a group, with extra prices", () => {
+    expect(
+      optionsLine([
+        { name: "Roti", pricePaise: 0, status: "active" },
+        { name: "Naan", pricePaise: 1500, status: "active" },
+        { name: "Kulcha", pricePaise: 2000, status: "inactive" },
+      ]),
+    ).toBe("Roti · Naan +₹15");
+  });
+
+  it("shows one price, or the lowest size", () => {
+    const variant = (pricePaise: number, status: "active" | "inactive" = "active") => ({ id: "v", name: "x", pricePaise, isDefault: false, status });
+    expect(priceLabel({ pricePaise: 24900, variants: [] })).toBe("₹249");
+    expect(priceLabel({ pricePaise: 24900, variants: [variant(24900), variant(14900)] })).toBe("From ₹149");
+    expect(priceLabel({ pricePaise: 24900, variants: [variant(24900), variant(9900, "inactive")] })).toBe("₹249");
   });
 });

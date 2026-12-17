@@ -1,8 +1,9 @@
 "use client";
 
+import { Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { RequirePermission } from "@/components/session/require-permission";
 import { useSession } from "@/components/session/session-provider";
@@ -23,13 +24,19 @@ import {
   type FoodType,
   formatRate,
   getItem,
+  groupRule,
   type Item,
   listCategories,
+  listModifierGroups,
   listTaxRates,
+  type ModifierGroup,
+  optionsLine,
   parseRupees,
   priceProblem,
   priceWithTax,
   rupeesText,
+  setItemGroups,
+  setItemVariants,
   type TaxRate,
   updateItem,
 } from "@/lib/menu";
@@ -47,9 +54,21 @@ interface Values {
   taxRateId: string;
   hsnCode: string;
   status: "active" | "inactive";
+  /** Sizes such as Half and Full. Empty when the item has one price. */
+  variants: VariantRow[];
+  /** The add-on groups offered with the item, in order. */
+  groupIds: string[];
 }
 
-const EMPTY: Values = { name: "", categoryId: "", foodType: "", price: "", code: "", description: "", taxRateId: "", hsnCode: "", status: "active" };
+interface VariantRow {
+  id?: string;
+  name: string;
+  price: string;
+  isDefault: boolean;
+  active: boolean;
+}
+
+const EMPTY: Values = { name: "", categoryId: "", foodType: "", price: "", code: "", description: "", taxRateId: "", hsnCode: "", status: "active", variants: [], groupIds: [] };
 
 const toValues = (item: Item): Values => ({
   name: item.name,
@@ -61,19 +80,31 @@ const toValues = (item: Item): Values => ({
   taxRateId: item.taxRateId ?? "",
   hsnCode: item.hsnCode ?? "",
   status: item.status,
+  variants: item.variants.map((v) => ({ id: v.id, name: v.name, price: rupeesText(v.pricePaise), isDefault: v.isDefault, active: v.status === "active" })),
+  groupIds: item.modifierGroupIds,
 });
 
-type Errors = Partial<Record<keyof Values | "pricePaise", string>>;
+type Errors = Partial<Record<Exclude<keyof Values, "variants" | "groupIds"> | "pricePaise" | "variants", string>> & { rows?: Record<number, { name?: string; price?: string }> };
 
 function validate(values: Values): Errors {
   const problems: Errors = {
     name: nameProblem(values.name, "the item's name"),
     categoryId: values.categoryId ? undefined : "Choose a category.",
     foodType: values.foodType ? undefined : "Choose veg, non-veg or egg.",
-    price: priceProblem(values.price),
+    // An item that comes in sizes is priced by its sizes.
+    price: values.variants.length > 0 ? undefined : priceProblem(values.price),
     code: values.code.trim() === "" || /^[A-Za-z0-9]{1,10}$/.test(values.code.trim()) ? undefined : "Use 1 to 10 letters or digits, with no spaces.",
     hsnCode: values.hsnCode.trim() === "" || /^\d{4,8}$/.test(values.hsnCode.trim()) ? undefined : "An HSN/SAC code has 4 to 8 digits.",
   };
+  const rows: NonNullable<Errors["rows"]> = {};
+  const names = values.variants.map((v) => v.name.trim().toLowerCase());
+  values.variants.forEach((variant, index) => {
+    const name = variant.name.trim() === "" ? "Enter a name, for example Half." : names.indexOf(names[index]) !== index ? "Two sizes have this name." : undefined;
+    const price = priceProblem(variant.price);
+    if (name || price) rows[index] = { name, price };
+  });
+  if (Object.keys(rows).length > 0) problems.rows = rows;
+  if (values.variants.length > 0 && !values.variants.some((v) => v.active)) problems.variants = "Keep at least one size on sale, or remove the sizes.";
   for (const key of Object.keys(problems) as (keyof Errors)[]) if (!problems[key]) delete problems[key];
   return problems;
 }
@@ -88,6 +119,7 @@ function Form() {
   const [phase, setPhase] = useState<Phase>("loading");
   const [categories, setCategories] = useState<Category[]>([]);
   const [taxRates, setTaxRates] = useState<TaxRate[]>([]);
+  const [groups, setGroups] = useState<ModifierGroup[]>([]);
   const [pricesIncludeTax, setPricesIncludeTax] = useState(false);
   const [original, setOriginal] = useState<Values>(EMPTY);
   const [values, setValues] = useState<Values>(EMPTY);
@@ -95,6 +127,8 @@ function Form() {
   const [errors, setErrors] = useState<Errors>({});
   const [alert, setAlert] = useState<{ message: string; requestId?: string }>();
   const [saving, setSaving] = useState<"save" | "another">();
+  /** The id of an item added on this visit, kept in case a later step of the save fails. */
+  const created = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -103,13 +137,15 @@ function Form() {
     Promise.all([
       listCategories(false, controller.signal),
       listTaxRates(controller.signal),
+      listModifierGroups(controller.signal),
       itemId ? getItem(itemId, controller.signal) : undefined,
       // Only used for the hint under the price; the form works without it.
       getRestaurant(controller.signal).catch(() => undefined),
     ])
-      .then(([cats, rates, item, restaurant]) => {
+      .then(([cats, rates, addOns, item, restaurant]) => {
         setCategories(cats);
         setTaxRates(rates);
+        setGroups(addOns);
         setPricesIncludeTax(restaurant?.pricesIncludeTax ?? false);
         if (item) {
           setId(item.id);
@@ -184,6 +220,49 @@ function Form() {
   // An archived category is not in the list; show it so the item can be moved out.
   const categoryChoices = loadedItem && !categories.some((c) => c.id === loadedItem.categoryId) ? [...categories, { id: loadedItem.categoryId, name: `${loadedItem.categoryName} (archived)` }] : categories;
 
+  const setVariants = (variants: VariantRow[]) => {
+    setValues((v) => ({ ...v, variants }));
+    setErrors((e) => ({ ...e, rows: undefined, variants: undefined }));
+    setAlert(undefined);
+  };
+  const changeVariant = (index: number, change: Partial<VariantRow>) => {
+    let next = values.variants.map((row, i) => (i === index ? { ...row, ...change } : row));
+    // Exactly one size on sale is the one chosen first.
+    if (change.isDefault) next = next.map((row, i) => ({ ...row, isDefault: i === index }));
+    if (!next.some((row) => row.isDefault && row.active)) {
+      const first = next.findIndex((row) => row.active);
+      next = next.map((row, i) => ({ ...row, isDefault: i === first }));
+    }
+    setVariants(next);
+  };
+  const addSizes = () =>
+    setVariants(
+      values.variants.length === 0
+        ? [
+            { name: "Half", price: "", isDefault: false, active: true },
+            // The price typed so far is most likely the full portion.
+            { name: "Full", price: values.price, isDefault: true, active: true },
+          ]
+        : [...values.variants, { name: "", price: "", isDefault: false, active: true }],
+    );
+  const removeVariant = (index: number) => {
+    const next = values.variants.filter((_, i) => i !== index);
+    if (next.length > 0 && !next.some((row) => row.isDefault && row.active)) {
+      const first = Math.max(0, next.findIndex((row) => row.active));
+      next[first] = { ...next[first], isDefault: true };
+    }
+    // Back to one price: keep what the default size cost.
+    if (next.length === 0) setValues((v) => ({ ...v, price: values.variants.find((row) => row.isDefault)?.price ?? v.price }));
+    setVariants(next);
+  };
+  const toggleGroup = (groupId: string) => {
+    setValues((v) => ({ ...v, groupIds: v.groupIds.includes(groupId) ? v.groupIds.filter((g) => g !== groupId) : [...v.groupIds, groupId] }));
+    setAlert(undefined);
+  };
+  const sized = values.variants.length > 0;
+  const smallInput =
+    "h-11 w-full min-w-0 rounded-control border bg-surface px-3 text-[15px] text-ink focus:outline-2 focus:outline-offset-1 hover:border-muted/60";
+
   async function submit(then: "save" | "another") {
     const problems = validate(values);
     setErrors(problems);
@@ -197,18 +276,28 @@ function Form() {
       name: values.name,
       categoryId: values.categoryId,
       foodType: values.foodType,
-      pricePaise: parseRupees(values.price)!,
+      pricePaise: parseRupees((values.variants.find((v) => v.isDefault && v.active) ?? values.variants.find((v) => v.active))?.price ?? values.price)!,
       code: values.code,
       description: values.description,
       taxRateId: values.taxRateId || null,
       hsnCode: values.hsnCode,
     };
     try {
-      if (id) await updateItem(id, { ...input, status: values.status });
-      else await createItem(input);
+      // If adding the item worked but a later step failed, a second try must update it, not add it again.
+      const target = id ?? created.current;
+      const saved = target ? await updateItem(target, id ? { ...input, status: values.status } : input) : await createItem(input);
+      created.current = saved.id;
+      if (JSON.stringify(values.variants) !== JSON.stringify(original.variants)) {
+        await setItemVariants(
+          saved.id,
+          values.variants.map((v) => ({ id: v.id, name: v.name, pricePaise: parseRupees(v.price)!, isDefault: v.isDefault, status: v.active ? "active" : "inactive" })),
+        );
+      }
+      if (values.groupIds.join() !== original.groupIds.join()) await setItemGroups(saved.id, values.groupIds);
       if (then === "another") {
         // Same category, food type and tax: what the next item most often shares.
         const next = { ...EMPTY, categoryId: values.categoryId, foodType: values.foodType, taxRateId: values.taxRateId, hsnCode: values.hsnCode };
+        created.current = undefined;
         setOriginal(next);
         setValues(next);
         setErrors({});
@@ -221,7 +310,13 @@ function Form() {
       }
     } catch (error) {
       const { fields, message, requestId } = readFormError(error);
-      setErrors(fields as Errors);
+      // Problems with one size come back as "variants.1.name".
+      const rows: NonNullable<Errors["rows"]> = {};
+      for (const [key, text] of Object.entries(fields)) {
+        const match = /^variants\.(\d+)\.(name|pricePaise)$/.exec(key);
+        if (match) rows[Number(match[1])] = { ...rows[Number(match[1])], [match[2] === "name" ? "name" : "price"]: text };
+      }
+      setErrors({ ...(fields as Errors), rows: Object.keys(rows).length > 0 ? rows : undefined });
       setAlert({ message: message ?? "Some fields need your attention. They are marked below.", requestId });
       setSaving(undefined);
     }
@@ -300,6 +395,12 @@ function Form() {
         </FormSection>
 
         <FormSection title="Price and GST" description="The price on your menu, and the GST rate the bill uses. Leave GST on the default unless this item is taxed differently.">
+          {sized ? (
+            <div className="rounded-control bg-canvas p-3 text-sm text-muted ring-1 ring-line">
+              <p className="font-medium text-ink">Priced by size</p>
+              <p className="mt-0.5">Each size has its own price, set under Sizes below.</p>
+            </div>
+          ) : (
           <TextField
             label="Price"
             prefix="₹"
@@ -309,6 +410,7 @@ function Form() {
             hint={paise !== undefined && applied ? priceWithTax(paise, applied.rateBps, pricesIncludeTax) : "For example 249 or 249.50. Use 0 for something given free."}
             {...field("price")}
           />
+          )}
           <SelectField
             label="GST rate"
             name="taxRateId"
@@ -325,6 +427,127 @@ function Form() {
             ))}
           </SelectField>
           <TextField label="HSN / SAC code" optional inputMode="numeric" autoComplete="off" maxLength={8} hint="4 to 8 digits, for GST invoices. Ask your accountant." {...field("hsnCode")} />
+        </FormSection>
+
+        <FormSection title="Sizes" description="For an item sold in more than one size or portion, such as Half and Full, each at its own price. The guest picks one when ordering.">
+          <div className="sm:col-span-2">
+            {sized ? (
+              <>
+                <ul className="space-y-3">
+                  {values.variants.map((variant, index) => (
+                    <li key={variant.id ?? `new-${index}`} className={cn("rounded-control border border-line p-3", !variant.active && "bg-canvas/60")}>
+                      <div className="grid grid-cols-[minmax(0,1fr)_7.5rem_auto] items-start gap-2">
+                        <div>
+                          <input
+                            aria-label={`Size ${index + 1} name`}
+                            placeholder="Name, for example Half"
+                            maxLength={40}
+                            value={variant.name}
+                            onChange={(e) => changeVariant(index, { name: e.target.value })}
+                            className={cn(smallInput, errors.rows?.[index]?.name ? "border-danger focus:outline-danger" : "border-line focus:border-brand focus:outline-brand")}
+                          />
+                          {errors.rows?.[index]?.name && <p className="mt-1 text-sm text-danger">{errors.rows[index].name}</p>}
+                        </div>
+                        <div>
+                          <div className={cn("flex h-11 items-center rounded-control border bg-surface focus-within:outline-2 focus-within:outline-offset-1", errors.rows?.[index]?.price ? "border-danger focus-within:outline-danger" : "border-line focus-within:border-brand focus-within:outline-brand")}>
+                            <span className="pl-3 text-sm text-muted">₹</span>
+                            <input
+                              aria-label={`Size ${index + 1} price`}
+                              inputMode="decimal"
+                              maxLength={12}
+                              value={variant.price}
+                              onChange={(e) => changeVariant(index, { price: e.target.value })}
+                              className="h-full min-w-0 flex-1 rounded-control bg-transparent px-2 text-[15px] text-ink outline-none"
+                            />
+                          </div>
+                          {errors.rows?.[index]?.price && <p className="mt-1 text-sm text-danger">{errors.rows[index].price}</p>}
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Remove size ${variant.name || index + 1}`}
+                          onClick={() => removeVariant(index)}
+                          className="flex size-11 items-center justify-center rounded-control text-muted hover:bg-canvas hover:text-danger focus-visible:outline-2 focus-visible:outline-brand"
+                        >
+                          <Trash2 aria-hidden className="size-4" />
+                        </button>
+                      </div>
+                      <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+                        <label className="flex cursor-pointer items-center gap-2 text-ink">
+                          <input type="radio" name="defaultVariant" checked={variant.isDefault} disabled={!variant.active} onChange={() => changeVariant(index, { isDefault: true })} className="size-4 accent-brand" />
+                          Chosen first when ordering
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-2 text-ink">
+                          <input type="checkbox" checked={variant.active} onChange={(e) => changeVariant(index, { active: e.target.checked })} className="size-4 accent-brand" aria-label={`Size ${index + 1} on sale`} />
+                          On sale
+                        </label>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                {errors.variants && <p role="alert" className="mt-2 text-sm text-danger">{errors.variants}</p>}
+                {values.variants.length < 12 && (
+                  <button type="button" onClick={addSizes} className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-control px-2 text-sm font-medium text-brand hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-brand">
+                    <Plus aria-hidden className="size-4" />
+                    Add another size
+                  </button>
+                )}
+              </>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-dashed border-line p-4">
+                <p className="text-sm text-muted">This item has one price.</p>
+                <Button variant="secondary" onClick={addSizes}>
+                  <Plus aria-hidden className="size-4" />
+                  Add sizes
+                </Button>
+              </div>
+            )}
+          </div>
+        </FormSection>
+
+        <FormSection
+          title="Add-ons"
+          description="Extras and choices offered with this item, such as extra cheese or choice of bread. One group can be used on many items."
+          aside={
+            <Link href="/menu/addons" className="text-sm font-medium text-brand hover:text-brand-strong hover:underline">
+              Manage add-on groups
+            </Link>
+          }
+        >
+          <div className="sm:col-span-2">
+            {groups.length === 0 ? (
+              <p className="rounded-control border border-dashed border-line p-4 text-sm text-muted">No add-on groups yet. Create one under “Manage add-on groups”, then tick it here.</p>
+            ) : (
+              <fieldset>
+                <legend className="mb-1.5 text-sm font-medium text-ink">Offer with this item</legend>
+                <div className="space-y-2">
+                  {groups
+                    .filter((group) => group.status === "active" || values.groupIds.includes(group.id))
+                    .map((group) => {
+                      const selected = values.groupIds.includes(group.id);
+                      return (
+                        <label
+                          key={group.id}
+                          className={cn(
+                            "flex cursor-pointer items-start gap-3 rounded-control border p-3 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-brand",
+                            selected ? "border-brand bg-brand-soft" : "border-line hover:bg-canvas",
+                          )}
+                        >
+                          <input type="checkbox" name="groupIds" value={group.id} checked={selected} onChange={() => toggleGroup(group.id)} className="mt-0.5 size-4 accent-brand" />
+                          <span className="min-w-0">
+                            <span className="block text-sm font-medium text-ink">
+                              {group.name}
+                              <span className="font-normal text-muted"> · {groupRule(group)}</span>
+                              {group.status === "inactive" && <span className="font-normal text-warning"> · switched off</span>}
+                            </span>
+                            <span className="block truncate text-sm text-muted">{optionsLine(group.options)}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                </div>
+              </fieldset>
+            )}
+          </div>
         </FormSection>
 
         {id && (

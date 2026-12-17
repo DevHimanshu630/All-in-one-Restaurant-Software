@@ -51,7 +51,59 @@ export interface Item {
   status: RecordStatus;
   archived: boolean;
   sellable: boolean;
+  /** Sizes such as Half and Full. With an active variant, the guest pays the variant's price. */
+  variants: Variant[];
+  /** The add-on groups offered with this item, in order. */
+  modifierGroupIds: string[];
   createdAt: string;
+}
+
+export interface Variant {
+  id: string;
+  name: string;
+  pricePaise: number;
+  isDefault: boolean;
+  status: RecordStatus;
+}
+export type VariantInput = Omit<Variant, "id"> & { id?: string };
+
+export interface ModifierOption {
+  id: string;
+  name: string;
+  pricePaise: number;
+  foodType: FoodType | null;
+  status: RecordStatus;
+}
+export interface ModifierGroup {
+  id: string;
+  name: string;
+  /** 1 or more makes a choice compulsory. */
+  minSelect: number;
+  maxSelect: number;
+  status: RecordStatus;
+  options: ModifierOption[];
+  usedBy: number;
+}
+export interface ModifierGroupInput {
+  name: string;
+  minSelect: number;
+  maxSelect: number;
+  status?: RecordStatus;
+  options: (Omit<ModifierOption, "id"> & { id?: string })[];
+}
+
+export type Channel = "dine_in" | "takeaway" | "delivery";
+export interface OutletPrice {
+  variantId: string | null;
+  channel: Channel | null;
+  pricePaise: number;
+}
+export interface ItemPrices {
+  itemId: string;
+  name: string;
+  pricePaise: number;
+  variants: { id: string; name: string; pricePaise: number }[];
+  outlets: { outletId: string; outletName: string; prices: OutletPrice[] }[];
 }
 
 export interface ItemInput {
@@ -114,6 +166,46 @@ export const createItem = (input: ItemInput) => api<Item>("/menu/items", { metho
 export const updateItem = (id: string, input: Partial<ItemInput>) => api<Item>(`/menu/items/${id}`, { method: "PATCH", body: input });
 export const archiveItem = (id: string) => api<Item>(`/menu/items/${id}/archive`, { method: "POST" });
 export const restoreItem = (id: string) => api<Item>(`/menu/items/${id}/restore`, { method: "POST" });
+
+// Variants and add-ons of an item
+export const setItemVariants = (id: string, variants: VariantInput[]) => api<Item>(`/menu/items/${id}/variants`, { method: "PUT", body: { variants } });
+export const setItemGroups = (id: string, groupIds: string[]) => api<Item>(`/menu/items/${id}/modifier-groups`, { method: "PUT", body: { groupIds } });
+
+// Add-on groups
+export const listModifierGroups = (signal?: AbortSignal) => api<ModifierGroup[]>("/menu/modifier-groups", { signal });
+export const getModifierGroup = (id: string, signal?: AbortSignal) => api<ModifierGroup>(`/menu/modifier-groups/${id}`, { signal });
+export const saveModifierGroup = (id: string | undefined, input: ModifierGroupInput) =>
+  api<ModifierGroup>(id ? `/menu/modifier-groups/${id}` : "/menu/modifier-groups", { method: id ? "PUT" : "POST", body: input });
+export const deleteModifierGroup = (id: string) => api<void>(`/menu/modifier-groups/${id}`, { method: "DELETE" });
+
+// Prices by outlet
+export const getItemPrices = (id: string, signal?: AbortSignal) => api<ItemPrices>(`/menu/items/${id}/prices`, { signal });
+export const setOutletPrices = (id: string, outletId: string, prices: { variantId: string | null; pricePaise: number | null }[]) =>
+  api<ItemPrices>(`/menu/items/${id}/prices/${outletId}`, { method: "PUT", body: { prices } });
+
+/** "Must choose 1", "Optional, up to 3": the rule of an add-on group in words. */
+export function groupRule(group: Pick<ModifierGroup, "minSelect" | "maxSelect">): string {
+  const { minSelect: min, maxSelect: max } = group;
+  if (min === 0) return max === 1 ? "Optional, choose 1" : `Optional, up to ${max}`;
+  if (min === max) return `Must choose ${min}`;
+  return `Must choose ${min} to ${max}`;
+}
+
+/** "Roti · Naan +₹15": the options of a group in one line. */
+export function optionsLine(options: Pick<ModifierOption, "name" | "pricePaise" | "status">[]): string {
+  return options
+    .filter((option) => option.status === "active")
+    .map((option) => (option.pricePaise > 0 ? `${option.name} +${formatInr(option.pricePaise, { trim: true })}` : option.name))
+    .join(" · ");
+}
+
+/** What the list shows as an item's price: "₹249", or "From ₹149" when it comes in sizes. */
+export function priceLabel(item: Pick<Item, "pricePaise" | "variants">): string {
+  const active = item.variants.filter((variant) => variant.status === "active");
+  if (active.length === 0) return formatInr(item.pricePaise, { trim: true });
+  const lowest = Math.min(...active.map((variant) => variant.pricePaise));
+  return active.length === 1 ? formatInr(lowest, { trim: true }) : `From ${formatInr(lowest, { trim: true })}`;
+}
 
 /** 500 → "5%", 250 → "2.5%", 1225 → "12.25%". */
 export function formatRate(bps: number): string {

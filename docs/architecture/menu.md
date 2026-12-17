@@ -1,6 +1,6 @@
 # Menu
 
-The menu has two layers. This document covers the first; the second is added later in Sprint 4.
+The menu has two layers.
 
 1. **The shared menu** (this document): GST rates, categories and items. One per restaurant, the same for every outlet.
 2. **Per outlet**: prices, which items are sold, what is available today, and the menu per order channel.
@@ -46,3 +46,39 @@ All three have `tenant_id` and row-level security, like every other table.
 | `POST /menu/items/:id/archive|restore` | Archive, restore |
 
 There is no menu cache yet, so there is nothing to refresh after a change; every read is live.
+
+## Sizes, add-ons and outlet prices
+
+### Sizes (variants)
+
+- `menu_item_variants`: a name, a price in paise, an order, on sale or not, and one **default** (the size chosen first when ordering).
+- An item with at least one size on sale is **priced by size**; the guest must pick one. The item's own `price_paise` then repeats the default size's price, so anything that shows one price shows a real one. Lists show "From ₹149".
+- `PUT /menu/items/:id/variants` replaces the whole list in order: a size with an id is changed, one without is added, one left out is removed. Removing every size brings the single price back.
+
+### Add-ons (modifier groups)
+
+- `modifier_groups` holds a group such as "Extra toppings" or "Choice of bread" with `min_select` and `max_select`. A minimum of 1 or more makes the group **required**: the billing screen must not add the item until a choice is made, and must not allow more than the maximum.
+- `modifier_options` are the choices, each with an extra price (0 for a free choice) and an optional food type, set only when the option changes the dish ("Add chicken").
+- `menu_item_modifier_groups` offers a group with an item, in order. One group is reused on many items, so a price change is made once.
+- An option's price is added to the item's price and is taxed at the **item's** GST rate.
+- A group in use cannot be deleted; switch it off instead.
+
+### Prices
+
+`menu_prices` holds an outlet's own price for an item or one of its sizes, optionally for one order channel. `resolvePrice` (`src/menu/pricing.ts`) is the single rule, most specific first:
+
+1. the outlet's price for that channel,
+2. the outlet's price,
+3. the menu price.
+
+- Only an outlet that differs has a row; removing the row puts the outlet back on the menu price.
+- Price history is the audit log: `menu.item_updated` for the menu price and `menu.outlet_price_changed` for an outlet, each with old and new values and who changed it.
+- A price change applies to new orders only, because orders copy their prices.
+
+### Who may change what
+
+| | Owner | Manager of every outlet | Manager of some outlets |
+|---|---|---|---|
+| Categories, items, sizes, add-on groups | yes | yes | read only |
+| GST rates | yes | no | no |
+| An outlet's own prices | any outlet | any outlet | their outlets only |
