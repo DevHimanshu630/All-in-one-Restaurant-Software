@@ -160,6 +160,54 @@ export interface UserOutletsTable {
   created_at: Timestamp;
 }
 
+export type RecordStatus = 'active' | 'inactive';
+
+export interface TaxRatesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  name: string;
+  /** Hundredths of a percent: 5% is 500. */
+  rate_bps: number;
+  is_default: Generated<boolean>;
+  status: Generated<RecordStatus>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface MenuCategoriesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  name: string;
+  description: string | null;
+  position: Generated<number>;
+  tax_rate_id: string | null;
+  status: Generated<RecordStatus>;
+  archived_at: NullableTimestamp;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export type FoodType = 'veg' | 'non_veg' | 'egg';
+
+export interface MenuItemsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  category_id: string;
+  name: string;
+  code: string | null;
+  description: string | null;
+  food_type: FoodType;
+  /** Whole paise. */
+  price_paise: number;
+  tax_rate_id: string | null;
+  hsn_code: string | null;
+  position: Generated<number>;
+  status: Generated<RecordStatus>;
+  archived_at: NullableTimestamp;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
 /** Every table the API can query. Add a table here when a migration creates it. */
 export interface Database {
   tenants: TenantsTable;
@@ -170,4 +218,7 @@ export interface Database {
   outlets: OutletsTable;
   outlet_special_days: OutletSpecialDaysTable;
   user_outlets: UserOutletsTable;
+  tax_rates: TaxRatesTable;
+  menu_categories: MenuCategoriesTable;
+  menu_items: MenuItemsTable;
 }
