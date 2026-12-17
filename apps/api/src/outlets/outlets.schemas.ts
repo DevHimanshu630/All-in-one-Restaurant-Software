@@ -7,7 +7,9 @@ import {
   phoneSchema,
   stateSchema,
 } from '../common/india.js';
+import { isTimeZone } from '../common/business-time.js';
 import { paginationQuery } from '../common/pagination.js';
+import { businessDayStartSchema } from './outlet-settings.schemas.js';
 
 const gstType = z.enum(['regular', 'composition', 'unregistered'], {
   error: 'Choose a GST type.',
@@ -40,6 +42,13 @@ const outletShape = {
   gstin: z.preprocess(blankToNull, gstinSchema.nullable()),
   fssaiNumber: z.preprocess(blankToNull, fssaiSchema.nullable()),
   fssaiExpiry: z.preprocess(blankToNull, date.nullable()),
+  timezone: z
+    .string()
+    .refine(isTimeZone, { error: 'Choose a timezone from the list.' }),
+  /** Only rupees for now. */
+  currency: z.enum(['INR'], { error: 'Only INR is supported for now.' }),
+  /** Outlet time at which a new business day starts, `HH:MM`. */
+  businessDayStart: businessDayStartSchema,
 };
 
 export const createOutletSchema = z.object({
@@ -50,6 +59,9 @@ export const createOutletSchema = z.object({
   gstin: outletShape.gstin.optional(),
   fssaiNumber: outletShape.fssaiNumber.optional(),
   fssaiExpiry: outletShape.fssaiExpiry.optional(),
+  timezone: outletShape.timezone.optional(),
+  currency: outletShape.currency.optional(),
+  businessDayStart: outletShape.businessDayStart.optional(),
 });
 export type CreateOutletInput = z.infer<typeof createOutletSchema>;
 
@@ -89,6 +101,9 @@ export const outletSchema = z.object({
   gstin: z.string().nullable(),
   fssaiNumber: z.string().nullable(),
   fssaiExpiry: z.string().nullable(),
+  timezone: z.string(),
+  currency: z.string(),
+  businessDayStart: z.string(),
   status: z.enum(['active', 'inactive']),
   deactivatedAt: z.iso.datetime().nullable(),
   deactivationReason: z.string().nullable(),
@@ -121,6 +136,9 @@ export const OUTLET_EXAMPLE: Outlet = {
   gstin: '27AAPFU0939F1ZV',
   fssaiNumber: '10012345000123',
   fssaiExpiry: '2027-03-31',
+  timezone: 'Asia/Kolkata',
+  currency: 'INR',
+  businessDayStart: '04:00',
   status: 'active',
   deactivatedAt: null,
   deactivationReason: null,

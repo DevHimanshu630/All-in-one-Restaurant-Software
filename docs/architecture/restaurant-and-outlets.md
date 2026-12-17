@@ -58,3 +58,39 @@ Both the profile and outlets need the `restaurant.manage` permission: owners and
 - Assigning staff to outlets, and the outlet switcher in the top bar (RMS-37, RMS-38).
 - The setup wizard shown after sign-up (RMS-344).
 - Blocking new orders and bills at an inactive outlet: the billing and order modules will check the outlet's status.
+
+## Opening hours, business day and outlet settings (RMS-33, RMS-36, RMS-349)
+
+### Time
+
+- Every instant is stored in UTC. Each outlet has a `timezone` (default `Asia/Kolkata`) and a `currency` (only `INR` for now); screens and reports show times in the outlet's timezone.
+- `business_day_start` (`HH:MM`, default `00:00`, at most `12:00`) is when a new day of sales starts. A restaurant that serves until 1 am sets it to, say, `04:00`, and a bill at 01:30 on the 5th is counted for the 4th.
+- `src/common/business-time.ts` is the one helper for this: `localTime`, `businessDate` and `openStatus`. Billing must store the business date on each bill when the bill is made, so a later change of this setting never moves old bills.
+
+### Opening hours
+
+- Weekly hours are kept on the outlet (`opening_hours`, JSON by weekday). A day has up to four slots; a day with none is closed. A slot whose closing time is not after its opening time ends on the next day (18:00–01:00).
+- Slots may not overlap, on the same day or into the next morning. The API rejects the whole week and names the day.
+- `outlet_special_days` holds dates that replace the weekly hours: a closure (no slots) or different hours.
+- Until hours are saved, an outlet counts as always open. Outside its hours billing is **not** blocked; `GET /outlets/:id/open-status` lets screens show a notice.
+- A new outlet starts with the hours and business day of the restaurant's first outlet.
+
+### Settings
+
+Order types, payment methods, bill header and footer, rounding and service charge (0 means none) are resolved in three layers:
+
+1. built-in values (`BUILT_IN_SETTINGS`),
+2. the restaurant's defaults (`tenants.outlet_defaults`),
+3. the outlet's own values (`outlets.settings`).
+
+Only changed values are stored, so changing a restaurant default reaches every outlet that has not set its own. Sending `null` for a setting removes the outlet's value ("use restaurant default"). The bill number prefix exists only per outlet and defaults to the outlet's code.
+
+`GET /outlets/:id/settings` is the single place billing and order screens read these from. Any signed-in user of the restaurant may read; changing needs `restaurant.manage`. Every change is in the audit log with old and new values.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET/PATCH /restaurant/outlet-defaults` | Defaults for all outlets |
+| `GET/PATCH /outlets/:id/settings` | One outlet's settings |
+| `GET/PUT /outlets/:id/hours` | Weekly hours |
+| `PUT/DELETE /outlets/:id/special-days/:date` | A special day |
+| `GET /outlets/:id/open-status` | Open now, and the current business date |

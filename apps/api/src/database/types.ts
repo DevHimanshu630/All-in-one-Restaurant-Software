@@ -11,6 +11,9 @@ type NullableTimestamp = ColumnType<
   Date | string | null
 >;
 
+/** A JSON column: read as parsed JSON, written as a JSON string. */
+type Json = ColumnType<unknown, string | undefined, string>;
+
 export type TenantStatus = 'active' | 'suspended' | 'cancelled';
 
 export interface TenantsTable {
@@ -29,6 +32,8 @@ export interface TenantsTable {
   pin_code: string | null;
   prices_include_tax: Generated<boolean>;
   profile_completed_at: NullableTimestamp;
+  /** Outlet settings changed from the built-in defaults. */
+  outlet_defaults: Json;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -121,6 +126,26 @@ export interface OutletsTable {
   status: Generated<OutletStatus>;
   deactivated_at: NullableTimestamp;
   deactivation_reason: string | null;
+  timezone: Generated<string>;
+  currency: Generated<string>;
+  /** `HH:MM`, outlet time. */
+  business_day_start: Generated<string>;
+  /** Weekly opening hours; null until they are set. */
+  opening_hours: ColumnType<unknown, string | null | undefined, string | null>;
+  /** Settings this outlet changed from the restaurant's defaults. */
+  settings: Json;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface OutletSpecialDaysTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  /** A calendar date, `YYYY-MM-DD`. */
+  date: string;
+  slots: Json;
+  note: string | null;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -133,4 +158,5 @@ export interface Database {
   audit_logs: AuditLogsTable;
   auth_tokens: AuthTokensTable;
   outlets: OutletsTable;
+  outlet_special_days: OutletSpecialDaysTable;
 }

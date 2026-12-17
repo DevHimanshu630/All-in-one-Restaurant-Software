@@ -53,6 +53,16 @@ const RESET_REASONS: Record<string, string> = {
 const FIELD_LABELS: Record<string, string> = {
   name: "name",
   legalName: "legal name",
+  businessDayStart: "business day start",
+  timezone: "timezone",
+  currency: "currency",
+  orderTypes: "order types",
+  paymentMethods: "payment methods",
+  billPrefix: "bill number prefix",
+  billHeader: "bill header",
+  billFooter: "bill footer",
+  rounding: "rounding",
+  serviceChargePercent: "service charge",
   code: "code",
   phone: "phone",
   email: "email",
@@ -140,6 +150,20 @@ export function describeActivity(
       return { title: `Deactivated outlet ${String(d.name ?? "")}`.trim(), detail: d.reason ? `Reason: ${String(d.reason)}` : undefined, tone: "danger" };
     case "outlet.activated":
       return { title: `Reactivated outlet ${String(d.name ?? "")}`.trim(), tone: "success" };
+    case "outlet.settings_updated":
+      return { title: `Changed the settings of outlet ${String(d.name ?? "")}`.trim(), detail: changedFields(d.changes), tone: "neutral" };
+    case "outlet.hours_updated":
+      return { title: `Changed the opening hours of outlet ${String(d.name ?? "")}`.trim(), tone: "neutral" };
+    case "outlet.special_day_set":
+      return {
+        title: `Set special hours for outlet ${String(d.name ?? "")}`.trim(),
+        detail: `${String(d.date ?? "")}: ${Array.isArray(d.slots) && d.slots.length === 0 ? "closed" : "different hours"}`,
+        tone: "neutral",
+      };
+    case "outlet.special_day_removed":
+      return { title: `Removed special hours for outlet ${String(d.name ?? "")}`.trim(), detail: String(d.date ?? ""), tone: "neutral" };
+    case "restaurant.outlet_defaults_updated":
+      return { title: "Changed the default outlet settings", detail: changedFields(d.changes), tone: "neutral" };
     default:
       return { title: entry.action, tone: "neutral" };
   }

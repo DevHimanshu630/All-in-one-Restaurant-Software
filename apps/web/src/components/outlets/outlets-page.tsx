@@ -1,6 +1,6 @@
 "use client";
 
-import { MapPin, MoreHorizontal, Pencil, Phone, Plus, Power, Search, Store } from "lucide-react";
+import { Clock, MapPin, MoreHorizontal, Pencil, Phone, Plus, Power, Search, SlidersHorizontal, Store } from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
@@ -64,6 +64,14 @@ function OutletMenu({ outlet, onToggle }: { outlet: Outlet; onToggle: (outlet: O
           <Link href={`/outlets/edit?id=${outlet.id}`} role="menuitem" className={cn(item, "text-ink")}>
             <Pencil aria-hidden className="size-4 text-muted" />
             Edit details
+          </Link>
+          <Link href={`/outlets/hours?id=${outlet.id}`} role="menuitem" className={cn(item, "text-ink")}>
+            <Clock aria-hidden className="size-4 text-muted" />
+            Opening hours
+          </Link>
+          <Link href={`/outlets/settings?id=${outlet.id}`} role="menuitem" className={cn(item, "text-ink")}>
+            <SlidersHorizontal aria-hidden className="size-4 text-muted" />
+            Settings
           </Link>
           <button
             type="button"
