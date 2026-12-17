@@ -174,7 +174,9 @@ export function AddStaffDialog({
     } catch (error) {
       const { fields, message, requestId } = readFormError(error);
       setErrors(fields);
-      if (message) setAlert({ message, requestId });
+      // A problem with a field that is not on screen must still be seen.
+      const hidden = !chooseOutlets ? fields.outletIds : undefined;
+      if (message || hidden) setAlert({ message: message ?? hidden ?? "", requestId });
       setSaving(false);
     }
   }
@@ -222,6 +224,11 @@ export function AddStaffDialog({
           error={errors.email}
         />
         <RolePicker roles={roles} value={role} onChange={setRole} error={errors.role} />
+        {outlets.length === 1 && role !== "" && role !== "owner" && (
+          <p className="rounded-control bg-canvas px-3 py-2.5 text-sm text-muted ring-1 ring-line">
+            Will work at <span className="font-medium text-ink">{outlets[0].name}</span>.
+          </p>
+        )}
         {chooseOutlets && (
           <OutletPicker
             outlets={outlets}
