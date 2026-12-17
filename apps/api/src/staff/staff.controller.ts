@@ -55,6 +55,8 @@ export class StaffController {
   @Get()
   @ApiOperation({
     summary: 'List the people who can sign in to this restaurant',
+    description:
+      'An owner sees everyone. A manager sees the people who work at an outlet the manager works at, the owners, and themselves.',
   })
   @ApiResponse({
     status: 200,
@@ -65,9 +67,10 @@ export class StaffController {
     },
   })
   list(
+    @CurrentAuth() auth: AuthContext,
     @Query({ schema: listStaffQuery }) query: ListStaffQuery,
   ): Promise<Paginated<Staff>> {
-    return this.staff.list(query);
+    return this.staff.list(auth, query);
   }
 
   @Post()

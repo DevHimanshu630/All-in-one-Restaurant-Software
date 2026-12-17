@@ -244,7 +244,10 @@ function StaffList() {
   return (
     <>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
-        <PageHeader title="Staff" description="The people who can sign in to your restaurant, and what each may do." />
+        <PageHeader
+          title="Staff"
+          description={session.user.role === "owner" ? "The people who can sign in to your restaurant, and what each may do." : "The people who work at your outlets, and what each may do."}
+        />
         <Button onClick={() => setAdding(true)}>
           <UserPlus aria-hidden className="size-4" />
           Add staff

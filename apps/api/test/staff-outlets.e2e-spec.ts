@@ -339,6 +339,94 @@ describe('Staff and outlets (e2e)', () => {
       expect(none.body.error.message).toMatch(/not assigned to an outlet/);
     });
 
+    describe('what a manager sees of the staff', () => {
+      let bandraWaiter: Awaited<ReturnType<typeof addStaff>>;
+      let andheriWaiter: Awaited<ReturnType<typeof addStaff>>;
+      let both: Awaited<ReturnType<typeof addStaff>>;
+      const names = async (cookie: string, query = '') =>
+        (
+          (await get(`/staff?pageSize=100${query}`, cookie)).body.data as {
+            id: string;
+          }[]
+        ).map((s) => s.id);
+
+      beforeAll(async () => {
+        bandraWaiter = await addStaff(owner.cookie, 'waiter', [bandra]);
+        andheriWaiter = await addStaff(owner.cookie, 'waiter', [andheri]);
+        both = await addStaff(owner.cookie, 'kitchen', [andheri, bandra]);
+      });
+
+      it('lists colleagues of the same outlet, the owners and themselves only', async () => {
+        const seen = await names(managerA.cookie);
+        expect(seen).toContain(andheriWaiter.id);
+        expect(seen).toContain(both.id);
+        expect(seen).toContain(managerA.id);
+        expect(seen).toContain(owner.userId);
+        expect(seen).not.toContain(bandraWaiter.id);
+        // The total counts only what is listed, so nothing leaks through it.
+        const page = await get('/staff?pageSize=100', managerA.cookie);
+        expect(page.body.meta.total).toBe(seen.length);
+        // The owner still sees everyone.
+        expect(await names(owner.cookie)).toContain(bandraWaiter.id);
+      });
+
+      it('does not find staff of another outlet by search', async () => {
+        const found = await names(
+          managerA.cookie,
+          `&q=${bandraWaiter.number.slice(-6)}`,
+        );
+        expect(found).toEqual([]);
+      });
+
+      it('answers 404 for every action on staff of another outlet', async () => {
+        const id = bandraWaiter.id;
+        const attempts = await Promise.all([
+          send('patch', `/staff/${id}/role`, managerA.cookie, {
+            role: 'cashier',
+          }),
+          send('post', `/staff/${id}/deactivate`, managerA.cookie, {
+            reason: 'not mine',
+          }),
+          send('post', `/staff/${id}/reactivate`, managerA.cookie),
+          send('post', `/staff/${id}/reset-password`, managerA.cookie),
+          send('post', `/staff/${id}/sign-out`, managerA.cookie),
+          send('put', `/staff/${id}/outlets`, managerA.cookie, {
+            outletIds: [andheri],
+          }),
+        ]);
+        for (const res of attempts) expect(res.status).toBe(404);
+        // Nothing happened to that person: their session still works.
+        await get('/auth/me', bandraWaiter.cookie).expect(200);
+      });
+
+      it('still lets the manager manage staff of their own outlet', async () => {
+        await send(
+          'patch',
+          `/staff/${andheriWaiter.id}/role`,
+          managerA.cookie,
+          {
+            role: 'cashier',
+          },
+        ).expect(200);
+        await send(
+          'post',
+          `/staff/${both.id}/sign-out`,
+          managerA.cookie,
+        ).expect(200);
+      });
+
+      it('follows the assignments at once', async () => {
+        await send('put', `/staff/${bandraWaiter.id}/outlets`, owner.cookie, {
+          outletIds: [bandra, andheri],
+        }).expect(200);
+        expect(await names(managerA.cookie)).toContain(bandraWaiter.id);
+        await send('put', `/staff/${bandraWaiter.id}/outlets`, owner.cookie, {
+          outletIds: [bandra],
+        }).expect(200);
+        expect(await names(managerA.cookie)).not.toContain(bandraWaiter.id);
+      });
+    });
+
     it('lets a manager assign people only to outlets the manager works at', async () => {
       const ok = await addStaff(managerA.cookie, 'waiter', [andheri]);
       const refused = await send('post', '/staff', managerA.cookie, {
@@ -351,10 +439,11 @@ describe('Staff and outlets (e2e)', () => {
       await send('put', `/staff/${ok.id}/outlets`, managerA.cookie, {
         outletIds: [andheri, bandra],
       }).expect(403);
-      // Removing someone from an outlet the manager does not have is refused too.
+      // The cashier works only at outlets the manager does not have, so the
+      // manager cannot reach them at all.
       await send('put', `/staff/${cashier.id}/outlets`, managerA.cookie, {
         outletIds: [],
-      }).expect(403);
+      }).expect(404);
       await send('put', `/staff/${managerA.id}/outlets`, managerA.cookie, {
         outletIds: [andheri, bandra],
       }).expect(403);
