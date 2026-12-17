@@ -153,6 +153,10 @@ export const pricePaise = z
   .min(0, { error: 'A price cannot be negative.' })
   .max(100_000_000, { error: 'Enter ₹10,00,000 or less.' });
 
+const servedTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, {
+  error: 'Use a 24-hour time such as 07:30.',
+});
+
 const itemShape = {
   name: z.string().trim().min(2, { error: "Enter the item's name." }).max(80),
   categoryId: id('category'),
@@ -181,6 +185,9 @@ const itemShape = {
       .regex(/^\d{4,8}$/, { error: 'An HSN/SAC code has 4 to 8 digits.' })
       .nullable(),
   ),
+  /** Hours the item is served, `HH:MM` outlet time. Both empty means all day. */
+  availableFrom: z.preprocess(blankToNull, servedTime.nullable()),
+  availableTo: z.preprocess(blankToNull, servedTime.nullable()),
   status,
 };
 
@@ -193,6 +200,17 @@ export const createItemSchema = z.object({
   description: itemShape.description.optional(),
   taxRateId: itemShape.taxRateId.optional(),
   hsnCode: itemShape.hsnCode.optional(),
+  availableFrom: itemShape.availableFrom.optional(),
+  availableTo: itemShape.availableTo.optional(),
+  /**
+   * The outlets that sell the item. Left out, every outlet sells it; given,
+   * it is switched off at all the others.
+   */
+  outletIds: z
+    .array(id('outlet'))
+    .min(1, { error: 'Choose at least one outlet.' })
+    .max(200)
+    .optional(),
 });
 export type CreateItemInput = z.infer<typeof createItemSchema>;
 
@@ -428,6 +446,8 @@ export const itemSchema = z.object({
   /** The GST this item is billed with. */
   tax: appliedTaxSchema,
   hsnCode: z.string().nullable(),
+  availableFrom: z.string().nullable(),
+  availableTo: z.string().nullable(),
   position: z.number().int(),
   status,
   archived: z.boolean(),
@@ -462,6 +482,8 @@ export const ITEM_EXAMPLE: Item = {
     source: 'default',
   },
   hsnCode: '996331',
+  availableFrom: null,
+  availableTo: null,
   position: 1,
   status: 'active',
   archived: false,
@@ -481,3 +503,151 @@ export const itemListSchema = z.object({
   data: z.array(itemSchema),
   meta: pageMeta,
 });
+
+// --- What one outlet sells -----------------------------------------------------
+
+const channelOrAll = z.preprocess(
+  (value) => (value === '' || value === 'all' ? null : value),
+  channelSchema.nullable(),
+);
+
+export const outletMenuQuery = z.object({
+  /** The order channel; left out for what the outlet sells on any channel. */
+  channel: channelOrAll.optional(),
+});
+export type OutletMenuQuery = z.infer<typeof outletMenuQuery>;
+
+const switchList = z
+  .array(z.object({ id: id('menu'), on: z.boolean() }))
+  .max(1000);
+
+export const setSwitchesSchema = z.object({
+  /** Empty for the whole outlet; a channel to change that channel's menu only. */
+  channel: channelSchema.nullable().optional(),
+  categories: switchList.optional(),
+  items: switchList.optional(),
+});
+export type SetSwitchesInput = z.infer<typeof setSwitchesSchema>;
+
+export const copyMenuSchema = z.object({ fromOutletId: id('outlet') });
+export type CopyMenuInput = z.infer<typeof copyMenuSchema>;
+
+export const copyChannelSchema = z
+  .object({
+    /** `null` copies what the outlet sells on any channel. */
+    from: channelSchema.nullable(),
+    to: channelSchema,
+  })
+  .refine((v) => v.from !== v.to, {
+    path: ['to'],
+    error: 'Choose two different order types.',
+  });
+export type CopyChannelInput = z.infer<typeof copyChannelSchema>;
+
+export const setAvailabilitySchema = z.object({
+  available: z.boolean(),
+  /** For `available: false`: `end_of_day` brings the item back by itself. */
+  until: z.enum(['end_of_day']).nullable().optional(),
+});
+export type SetAvailabilityInput = z.infer<typeof setAvailabilitySchema>;
+
+const unavailableSchema = z.object({
+  /** When it comes back by itself; `null` means until someone says so. */
+  until: z.iso.datetime().nullable(),
+});
+
+export const outletMenuSetupSchema = z.object({
+  outletId: z.uuid(),
+  outletName: z.string(),
+  /** The order types this outlet offers. */
+  orderTypes: z.array(channelSchema),
+  channel: channelSchema.nullable(),
+  categories: z.array(
+    z.object({
+      id: z.uuid(),
+      name: z.string(),
+      on: z.boolean(),
+      /** For a channel: true when the whole outlet does not sell it. */
+      offForOutlet: z.boolean(),
+    }),
+  ),
+  items: z.array(
+    z.object({
+      id: z.uuid(),
+      categoryId: z.uuid(),
+      name: z.string(),
+      code: z.string().nullable(),
+      foodType,
+      on: z.boolean(),
+      offForOutlet: z.boolean(),
+      /** What a guest pays here on this channel. */
+      pricePaise: z.number().int(),
+      /** The price set at exactly this level, if any. */
+      ownPricePaise: z.number().int().nullable(),
+      variants: z.array(
+        z.object({
+          id: z.uuid(),
+          name: z.string(),
+          pricePaise: z.number().int(),
+          ownPricePaise: z.number().int().nullable(),
+        }),
+      ),
+      unavailable: unavailableSchema.nullable(),
+    }),
+  ),
+});
+export type OutletMenuSetup = z.infer<typeof outletMenuSetupSchema>;
+
+/** The menu a billing screen shows for one outlet and channel. */
+export const outletMenuSchema = z.object({
+  outletId: z.uuid(),
+  channel: channelSchema.nullable(),
+  categories: z.array(
+    z.object({
+      id: z.uuid(),
+      name: z.string(),
+      description: z.string().nullable(),
+      items: z.array(
+        z.object({
+          id: z.uuid(),
+          name: z.string(),
+          code: z.string().nullable(),
+          description: z.string().nullable(),
+          foodType,
+          pricePaise: z.number().int(),
+          tax: appliedTaxSchema,
+          hsnCode: z.string().nullable(),
+          variants: z.array(
+            z.object({
+              id: z.uuid(),
+              name: z.string(),
+              pricePaise: z.number().int(),
+              isDefault: z.boolean(),
+            }),
+          ),
+          modifierGroups: z.array(
+            z.object({
+              id: z.uuid(),
+              name: z.string(),
+              minSelect: z.number().int(),
+              maxSelect: z.number().int(),
+              options: z.array(
+                z.object({
+                  id: z.uuid(),
+                  name: z.string(),
+                  pricePaise: z.number().int(),
+                  foodType: foodType.nullable(),
+                }),
+              ),
+            }),
+          ),
+          /** False when it has run out or is not served at this hour. */
+          available: z.boolean(),
+          unavailableReason: z.enum(['sold_out', 'not_served_now']).nullable(),
+          availableAgainAt: z.iso.datetime().nullable(),
+        }),
+      ),
+    }),
+  ),
+});
+export type OutletMenu = z.infer<typeof outletMenuSchema>;

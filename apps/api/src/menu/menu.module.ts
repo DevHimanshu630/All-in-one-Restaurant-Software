@@ -11,6 +11,8 @@ import {
   TaxRatesController,
 } from './menu.controller.js';
 import { MenuService } from './menu.service.js';
+import { OutletMenuController } from './outlet-menu.controller.js';
+import { OutletMenuService } from './outlet-menu.service.js';
 
 @Module({
   imports: [OutletsModule],
@@ -20,8 +22,9 @@ import { MenuService } from './menu.service.js';
     ItemsController,
     ItemExtrasController,
     ModifierGroupsController,
+    OutletMenuController,
   ],
-  providers: [MenuService, MenuExtrasService],
-  exports: [MenuService, MenuExtrasService],
+  providers: [MenuService, MenuExtrasService, OutletMenuService],
+  exports: [MenuService, MenuExtrasService, OutletMenuService],
 })
 export class MenuModule {}

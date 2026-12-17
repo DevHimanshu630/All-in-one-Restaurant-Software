@@ -1,5 +1,8 @@
 import {
   businessDate,
+  businessDayEnd,
+  instantOf,
+  withinHours,
   dayOf,
   isTimeZone,
   localTime,
@@ -129,5 +132,56 @@ describe('business time', () => {
       closesAt: null,
       opensAt: null,
     });
+  });
+
+  it('finds the instant of an outlet clock time', () => {
+    expect(instantOf('2026-12-18', '04:00', IST).toISOString()).toBe(
+      '2026-12-17T22:30:00.000Z',
+    );
+    expect(instantOf('2026-12-18', '00:00', 'UTC').toISOString()).toBe(
+      '2026-12-18T00:00:00.000Z',
+    );
+    // New York is on summer time in July and winter time in January.
+    expect(
+      instantOf('2026-07-01', '09:00', 'America/New_York').toISOString(),
+    ).toBe('2026-07-01T13:00:00.000Z');
+    expect(
+      instantOf('2026-01-15', '09:00', 'America/New_York').toISOString(),
+    ).toBe('2026-01-15T14:00:00.000Z');
+  });
+
+  it('knows when the running business day ends', () => {
+    // 22:00 IST on the 17th, day starting at 04:00: it ends at 04:00 on the 18th.
+    expect(
+      businessDayEnd(
+        new Date('2026-12-17T16:30:00Z'),
+        IST,
+        '04:00',
+      ).toISOString(),
+    ).toBe('2026-12-17T22:30:00.000Z');
+    // 01:45 IST on the 18th still belongs to the 17th, ending the same moment.
+    expect(
+      businessDayEnd(
+        new Date('2026-12-17T20:15:00Z'),
+        IST,
+        '04:00',
+      ).toISOString(),
+    ).toBe('2026-12-17T22:30:00.000Z');
+    // With a midnight start the day ends at the next midnight.
+    expect(
+      businessDayEnd(
+        new Date('2026-12-17T16:30:00Z'),
+        IST,
+        '00:00',
+      ).toISOString(),
+    ).toBe('2026-12-17T18:30:00.000Z');
+  });
+
+  it('checks serving hours, including ones past midnight', () => {
+    expect(withinHours('08:30', '07:00', '11:00')).toBe(true);
+    expect(withinHours('11:00', '07:00', '11:00')).toBe(false);
+    expect(withinHours('23:30', '22:00', '02:00')).toBe(true);
+    expect(withinHours('01:59', '22:00', '02:00')).toBe(true);
+    expect(withinHours('12:00', '22:00', '02:00')).toBe(false);
   });
 });

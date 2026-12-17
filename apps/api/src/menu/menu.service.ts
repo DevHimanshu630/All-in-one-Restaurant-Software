@@ -44,6 +44,20 @@ const fieldError = (field: string, message: string) =>
 const taken = (code: string, field: string, message: string) =>
   new ApiException(409, code, message, [{ field, message }]);
 
+/** Serving hours are both set or both empty, and not the same time. */
+function assertServedHours(from: string | null, to: string | null): void {
+  if (from === null && to === null) return;
+  if (from === null || to === null) {
+    throw fieldError(
+      from === null ? 'availableFrom' : 'availableTo',
+      'Enter both times, or leave both empty for all day.',
+    );
+  }
+  if (from === to) {
+    throw fieldError('availableTo', 'The two times cannot be the same.');
+  }
+}
+
 const uniqueViolation = (error: unknown): string | undefined => {
   const e = error as { code?: string; constraint?: string };
   return e.code === '23505' ? e.constraint : undefined;
@@ -483,6 +497,10 @@ export class MenuService {
         await this.assertSharedMenu(trx, actor);
         await this.assertCategory(trx, input.categoryId);
         if (input.taxRateId) await this.assertTaxRate(trx, input.taxRateId);
+        assertServedHours(
+          input.availableFrom ?? null,
+          input.availableTo ?? null,
+        );
         const last = await trx
           .selectFrom('menu_items')
           .select((eb) => eb.fn.max('position').as('max'))
@@ -500,10 +518,15 @@ export class MenuService {
             price_paise: input.pricePaise,
             tax_rate_id: input.taxRateId ?? null,
             hsn_code: input.hsnCode ?? null,
+            available_from: input.availableFrom ?? null,
+            available_to: input.availableTo ?? null,
             position: (last?.max ?? 0) + 1,
           })
           .returningAll()
           .executeTakeFirstOrThrow();
+        if (input.outletIds) {
+          await this.sellOnlyAt(trx, actor, row.id, input.outletIds);
+        }
         await this.audit(trx, actor, 'menu.item_created', {
           itemId: row.id,
           name: row.name,
@@ -544,6 +567,8 @@ export class MenuService {
             pricePaise: before.price_paise,
             taxRateId: before.tax_rate_id,
             hsnCode: before.hsn_code,
+            availableFrom: before.available_from,
+            availableTo: before.available_to,
             status: before.status,
           },
           input,
@@ -551,6 +576,14 @@ export class MenuService {
         if (Object.keys(changes).length === 0) {
           return (await this.toItems(trx, [before]))[0];
         }
+        assertServedHours(
+          input.availableFrom === undefined
+            ? before.available_from
+            : input.availableFrom,
+          input.availableTo === undefined
+            ? before.available_to
+            : input.availableTo,
+        );
         let position: number | undefined;
         if (changes.categoryId) {
           // Moved items go to the end of their new category.
@@ -572,6 +605,8 @@ export class MenuService {
             price_paise: input.pricePaise,
             tax_rate_id: input.taxRateId,
             hsn_code: input.hsnCode,
+            available_from: input.availableFrom,
+            available_to: input.availableTo,
             status: input.status,
             position,
           })
@@ -673,6 +708,32 @@ export class MenuService {
         'This category is archived. Choose another, or restore it first.',
       );
     }
+  }
+
+  /** Switches a new item off at every outlet except the ones named. */
+  private async sellOnlyAt(
+    trx: Trx,
+    actor: AuthContext,
+    itemId: string,
+    outletIds: string[],
+  ): Promise<void> {
+    const outlets = await trx.selectFrom('outlets').select('id').execute();
+    const known = new Set(outlets.map((o) => o.id));
+    if (outletIds.some((o) => !known.has(o))) {
+      throw fieldError('outletIds', 'One of these outlets does not exist.');
+    }
+    const others = outlets.filter((o) => !outletIds.includes(o.id));
+    if (others.length === 0) return;
+    await trx
+      .insertInto('outlet_menu_off')
+      .values(
+        others.map((o) => ({
+          tenant_id: actor.tenantId,
+          outlet_id: o.id,
+          item_id: itemId,
+        })),
+      )
+      .execute();
   }
 
   private async assertTaxRate(trx: Trx, id: string): Promise<void> {
@@ -804,6 +865,8 @@ export class MenuService {
         taxRateId: row.tax_rate_id,
         tax,
         hsnCode: row.hsn_code,
+        availableFrom: row.available_from,
+        availableTo: row.available_to,
         position: row.position,
         status: row.status,
         archived,
