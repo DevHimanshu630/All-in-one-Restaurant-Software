@@ -5,6 +5,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { TENANT_NAV } from "@/components/layout/nav-items";
 import { can } from "@/lib/auth";
 import { EmailVerificationBanner } from "./email-verification-banner";
+import { NoOutletBanner, OutletSwitcher } from "./outlet-switcher";
 import { SessionProvider, useSession } from "./session-provider";
 import { UserMenu } from "./user-menu";
 
@@ -16,9 +17,20 @@ function Shell({ children }: { children: ReactNode }) {
       navItems={TENANT_NAV.filter(
         (item) => !item.permission || can(session, item.permission),
       )}
-      topBarStart={session.tenant.name}
+      topBarStart={
+        <>
+          {/* On a phone the outlet name is enough when there is a switcher. */}
+          <span className={session.outlets.length > 1 ? "hidden truncate sm:block" : "truncate"}>{session.tenant.name}</span>
+          <OutletSwitcher />
+        </>
+      }
       topBarEnd={<UserMenu />}
-      banner={<EmailVerificationBanner />}
+      banner={
+        <>
+          <EmailVerificationBanner />
+          <NoOutletBanner />
+        </>
+      }
     >
       {children}
     </AppShell>

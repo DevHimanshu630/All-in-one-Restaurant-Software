@@ -51,11 +51,26 @@ export function OutletHeader({ outlet, tab, description }: { outlet: Pick<Outlet
   );
 }
 
-export function OutletNotFound({ missing }: { missing: boolean }) {
+const PROBLEMS = {
+  missing: ["This outlet does not exist", "It may have been opened from an old link."],
+  forbidden: ["You are not assigned to this outlet", "Ask the owner to assign you to it if you need to work with it."],
+  failed: ["The outlet could not be loaded", "Something went wrong. Please try again."],
+} as const;
+export type OutletProblem = keyof typeof PROBLEMS;
+
+/** Which message fits a failed request for an outlet. */
+export function outletProblem(error: unknown): OutletProblem {
+  if (!(error instanceof ApiError)) return "failed";
+  if (error.status === 403) return "forbidden";
+  return error.status === 404 || error.status === 400 ? "missing" : "failed";
+}
+
+export function OutletNotFound({ problem }: { problem: OutletProblem }) {
+  const [title, text] = PROBLEMS[problem];
   return (
     <div role="alert" className="rounded-card border border-line bg-surface p-8 text-center">
-      <p className="font-medium text-ink">{missing ? "This outlet does not exist" : "The outlet could not be loaded"}</p>
-      <p className="mt-1 text-sm text-muted">{missing ? "It may have been opened from an old link." : "Something went wrong. Please try again."}</p>
+      <p className="font-medium text-ink">{title}</p>
+      <p className="mt-1 text-sm text-muted">{text}</p>
       <Link href="/outlets" className="mt-4 inline-flex h-10 items-center rounded-control border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-canvas">
         Back to outlets
       </Link>
@@ -68,7 +83,7 @@ export function OutletNotFound({ missing }: { missing: boolean }) {
  * The id is read in the browser, so the page itself can stay static.
  */
 export function WithOutlet({ children }: { children: (outlet: Outlet) => ReactNode }) {
-  const [state, setState] = useState<{ phase: "loading" } | { phase: "ready"; outlet: Outlet } | { phase: "missing" | "failed" }>({ phase: "loading" });
+  const [state, setState] = useState<{ phase: "loading" } | { phase: "ready"; outlet: Outlet } | { phase: OutletProblem }>({ phase: "loading" });
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("id");
@@ -78,12 +93,12 @@ export function WithOutlet({ children }: { children: (outlet: Outlet) => ReactNo
       .then((outlet) => setState({ phase: "ready", outlet }))
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        setState({ phase: error instanceof ApiError && (error.status === 404 || error.status === 400) ? "missing" : "failed" });
+        setState({ phase: outletProblem(error) });
       });
     return () => controller.abort();
   }, []);
 
   if (state.phase === "loading") return <Spinner label="Loading" />;
-  if (state.phase !== "ready") return <OutletNotFound missing={state.phase === "missing"} />;
+  if (state.phase !== "ready") return <OutletNotFound problem={state.phase} />;
   return <>{children(state.outlet)}</>;
 }

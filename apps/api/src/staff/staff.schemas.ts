@@ -6,6 +6,14 @@ const role = z.enum(['owner', 'manager', 'cashier', 'waiter', 'kitchen'], {
   error: 'Choose a role.',
 });
 
+const outletIds = z
+  .array(z.uuid({ error: 'Invalid outlet id.' }))
+  .max(200)
+  .transform((ids) => [...new Set(ids)]);
+
+export const setOutletsSchema = z.object({ outletIds });
+export type SetOutletsInput = z.infer<typeof setOutletsSchema>;
+
 const blankToUndefined = (value: unknown) =>
   typeof value === 'string' && value.trim() === '' ? undefined : value;
 
@@ -19,6 +27,11 @@ export const createStaffSchema = z
     role,
     email: z.preprocess(blankToUndefined, emailSchema.optional()),
     mobile: z.preprocess(blankToUndefined, mobileSchema.optional()),
+    /**
+     * The outlets the person works at. May be left out when the restaurant
+     * has one outlet. Ignored for an owner, who has every outlet.
+     */
+    outletIds: outletIds.optional(),
   })
   .refine((v) => v.email !== undefined || v.mobile !== undefined, {
     path: ['mobile'],
@@ -57,6 +70,8 @@ export const staffSchema = z.object({
   createdAt: z.iso.datetime(),
   deactivatedAt: z.iso.datetime().nullable(),
   deactivationReason: z.string().nullable(),
+  /** The outlets the person is assigned to. Empty for an owner, who has all. */
+  outletIds: z.array(z.uuid()),
 });
 export type Staff = z.infer<typeof staffSchema>;
 
@@ -89,4 +104,5 @@ export const STAFF_EXAMPLE: Staff = {
   createdAt: '2026-12-16T07:30:00.000Z',
   deactivatedAt: null,
   deactivationReason: null,
+  outletIds: ['6d5c4b3a-2f1e-4d0c-9b8a-7f6e5d4c3b2a'],
 };

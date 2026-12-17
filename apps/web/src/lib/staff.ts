@@ -13,6 +13,8 @@ export interface Staff {
   createdAt: string;
   deactivatedAt: string | null;
   deactivationReason: string | null;
+  /** The outlets the person is assigned to. Empty for an owner, who has all. */
+  outletIds: string[];
 }
 
 export interface Page<T> {
@@ -42,8 +44,22 @@ export const listStaff = (
     query: { page: query.page, pageSize: query.pageSize ?? 20, sort: "name:asc", q: query.q || undefined, status: query.status },
   });
 
-export const createStaff = (input: { name: string; role: Role; mobile?: string; email?: string }) =>
+export const createStaff = (input: { name: string; role: Role; mobile?: string; email?: string; outletIds?: string[] }) =>
   api<StaffWithPassword>("/staff", { method: "POST", body: input });
+
+export const setStaffOutlets = (id: string, outletIds: string[]) =>
+  api<Staff>(`/staff/${id}/outlets`, { method: "PUT", body: { outletIds } });
+
+/** "Bandra, Andheri" for the outlets a person works at, or why there is no list. */
+export function staffOutletsText(staff: Pick<Staff, "role" | "outletIds">, outlets: { id: string; name: string }[]): string {
+  if (staff.role === "owner") return "All outlets";
+  if (staff.outletIds.length === 0) return "No outlet";
+  const names = staff.outletIds.map((id) => outlets.find((o) => o.id === id)?.name).filter((name): name is string => Boolean(name));
+  const hidden = staff.outletIds.length - names.length;
+  // Outlets the viewer cannot see themselves are counted, not named.
+  if (names.length === 0) return hidden === 1 ? "1 other outlet" : `${hidden} other outlets`;
+  return hidden > 0 ? `${names.join(", ")} + ${hidden} more` : names.join(", ");
+}
 
 export const changeStaffRole = (id: string, role: Role) =>
   api<Staff>(`/staff/${id}/role`, { method: "PATCH", body: { role } });

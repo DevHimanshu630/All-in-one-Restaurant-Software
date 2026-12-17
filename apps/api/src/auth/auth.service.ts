@@ -22,6 +22,7 @@ import {
   passwordProblem,
   verifyPassword,
 } from './password.js';
+import type { UserRole } from '../database/types.js';
 import { permissionsFor } from './permissions.js';
 
 export interface ClientInfo {
@@ -99,14 +100,15 @@ export class AuthService {
             .executeTakeFirstOrThrow();
           // Every restaurant starts with one outlet, so an owner with a single
           // location never has to set one up.
-          await trx
+          const outlet = await trx
             .insertInto('outlets')
             .values({
               tenant_id: tenant.id,
               name: input.restaurantName,
               code: 'MAIN',
             })
-            .execute();
+            .returning(['id', 'name', 'code'])
+            .executeTakeFirstOrThrow();
           const user = await trx
             .insertInto('users')
             .values({
@@ -149,6 +151,7 @@ export class AuthService {
             user,
             tenant,
             permissions: [...permissionsFor(user.role)],
+            outlets: [outlet],
             mustChangePassword: false,
             emailVerified: false,
           };
@@ -327,6 +330,7 @@ export class AuthService {
         },
         tenant: { id: user.tenant_id, name: user.tenant_name },
         permissions: [...permissionsFor(user.role)],
+        outlets: await this.outletsOf(user.tenant_id, user.id, user.role),
         mustChangePassword: user.must_change_password,
         emailVerified: !user.email || user.email_verified_at !== null,
       },
@@ -406,6 +410,28 @@ export class AuthService {
       .execute();
   }
 
+  /** The active outlets a person may work at: all of them for an owner, the assigned ones for staff. */
+  private async outletsOf(
+    tenantId: string,
+    userId: string,
+    role: UserRole,
+  ): Promise<SessionUser['outlets']> {
+    let query = this.platform.db
+      .selectFrom('outlets')
+      .select(['outlets.id', 'outlets.name', 'outlets.code'])
+      .where('outlets.tenant_id', '=', tenantId)
+      .where('outlets.status', '=', 'active');
+    if (role !== 'owner') {
+      query = query.where('outlets.id', 'in', (eb) =>
+        eb
+          .selectFrom('user_outlets')
+          .select('user_outlets.outlet_id')
+          .where('user_outlets.user_id', '=', userId),
+      );
+    }
+    return query.orderBy('outlets.name').execute();
+  }
+
   async currentUser(auth: AuthContext): Promise<SessionUser> {
     const row = await this.platform.db
       .selectFrom('users')
@@ -434,6 +460,7 @@ export class AuthService {
       },
       tenant: { id: row.tenant_id, name: row.tenant_name },
       permissions: [...permissionsFor(row.role)],
+      outlets: await this.outletsOf(row.tenant_id, row.id, row.role),
       mustChangePassword: row.must_change_password,
       emailVerified: !row.email || row.email_verified_at !== null,
     };

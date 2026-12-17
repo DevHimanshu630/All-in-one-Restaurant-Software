@@ -136,6 +136,11 @@ export function describeActivity(
       return { title: `Reactivated ${staff}`, tone: "success" };
     case "staff.password_reset":
       return { title: `Gave ${staff} a new temporary password`, tone: "warning" };
+    case "staff.outlets_changed": {
+      const count = (value: unknown) => (Array.isArray(value) ? value.length : 0);
+      const parts = [count(d.added) > 0 ? `added to ${count(d.added)}` : "", count(d.removed) > 0 ? `removed from ${count(d.removed)}` : ""].filter(Boolean);
+      return { title: `Changed the outlets of ${staff}`, detail: parts.length > 0 ? `Outlets: ${parts.join(", ")}` : undefined, tone: "warning" };
+    }
     case "staff.signed_out":
       return { title: `Signed ${staff} out on every device`, tone: "warning" };
     case "restaurant.profile_created":

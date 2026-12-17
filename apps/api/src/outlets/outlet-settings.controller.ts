@@ -37,6 +37,7 @@ import {
   updateDefaultsSchema,
   updateOutletSettingsSchema,
 } from './outlet-settings.schemas.js';
+import { OutletAccessService } from './outlet-access.service.js';
 import { OutletSettingsService } from './outlet-settings.service.js';
 import { outletIdSchema } from './outlets.schemas.js';
 
@@ -98,8 +99,16 @@ export class OutletDefaultsController {
 @ApiTags('Outlet settings')
 @Controller('outlets/:id')
 @ApiResponse(NO_OUTLET)
+@ApiResponse({
+  status: 403,
+  description: 'The person is not assigned to this outlet.',
+  standardSchema: apiErrorSchema,
+})
 export class OutletSettingsController {
-  constructor(private readonly settings: OutletSettingsService) {}
+  constructor(
+    private readonly settings: OutletSettingsService,
+    private readonly access: OutletAccessService,
+  ) {}
 
   @Get('settings')
   @ApiOperation({
@@ -112,9 +121,11 @@ export class OutletSettingsController {
     standardSchema: outletSettingsResponseSchema,
     example: OUTLET_SETTINGS_EXAMPLE,
   })
-  getSettings(
+  async getSettings(
+    @CurrentAuth() auth: AuthContext,
     @Param('id', { schema: outletIdSchema }) id: string,
   ): Promise<OutletSettingsResponse> {
+    await this.access.assert(auth, id);
     return this.settings.getSettings(id);
   }
 
@@ -132,12 +143,13 @@ export class OutletSettingsController {
   })
   @ApiResponse(INVALID)
   @ApiResponse(FORBIDDEN)
-  updateSettings(
+  async updateSettings(
     @CurrentAuth() auth: AuthContext,
     @Param('id', { schema: outletIdSchema }) id: string,
     @Body({ schema: updateOutletSettingsSchema })
     body: UpdateOutletSettingsInput,
   ): Promise<OutletSettingsResponse> {
+    await this.access.assert(auth, id);
     return this.settings.updateSettings(auth, id, body);
   }
 
@@ -152,9 +164,11 @@ export class OutletSettingsController {
     standardSchema: hoursResponseSchema,
     example: HOURS_EXAMPLE,
   })
-  getHours(
+  async getHours(
+    @CurrentAuth() auth: AuthContext,
     @Param('id', { schema: outletIdSchema }) id: string,
   ): Promise<HoursResponse> {
+    await this.access.assert(auth, id);
     return this.settings.getHours(id);
   }
 
@@ -172,11 +186,12 @@ export class OutletSettingsController {
   })
   @ApiResponse(INVALID)
   @ApiResponse(FORBIDDEN)
-  setHours(
+  async setHours(
     @CurrentAuth() auth: AuthContext,
     @Param('id', { schema: outletIdSchema }) id: string,
     @Body({ schema: setHoursSchema }) body: SetHoursInput,
   ): Promise<HoursResponse> {
+    await this.access.assert(auth, id);
     return this.settings.setWeekly(auth, id, body.weekly as WeeklyHours | null);
   }
 
@@ -194,12 +209,13 @@ export class OutletSettingsController {
   })
   @ApiResponse(INVALID)
   @ApiResponse(FORBIDDEN)
-  setSpecialDay(
+  async setSpecialDay(
     @CurrentAuth() auth: AuthContext,
     @Param('id', { schema: outletIdSchema }) id: string,
     @Param('date', { schema: dateSchema }) date: string,
     @Body({ schema: setSpecialDaySchema }) body: SetSpecialDayInput,
   ): Promise<SpecialDay> {
+    await this.access.assert(auth, id);
     return this.settings.setSpecialDay(auth, id, date, body);
   }
 
@@ -212,11 +228,12 @@ export class OutletSettingsController {
   })
   @ApiResponse({ status: 204 })
   @ApiResponse(FORBIDDEN)
-  removeSpecialDay(
+  async removeSpecialDay(
     @CurrentAuth() auth: AuthContext,
     @Param('id', { schema: outletIdSchema }) id: string,
     @Param('date', { schema: dateSchema }) date: string,
   ): Promise<void> {
+    await this.access.assert(auth, id);
     return this.settings.removeSpecialDay(auth, id, date);
   }
 
@@ -227,9 +244,11 @@ export class OutletSettingsController {
       'Also gives the business date a bill made now belongs to. An outlet with no hours set counts as open.',
   })
   @ApiResponse({ status: 200, standardSchema: openStatusSchema })
-  openStatus(
+  async openStatus(
+    @CurrentAuth() auth: AuthContext,
     @Param('id', { schema: outletIdSchema }) id: string,
   ): Promise<OpenStatusResponse> {
+    await this.access.assert(auth, id);
     return this.settings.openStatus(id);
   }
 }

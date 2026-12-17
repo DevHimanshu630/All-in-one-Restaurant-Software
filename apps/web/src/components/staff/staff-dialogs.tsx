@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormAlert } from "@/components/ui/form-alert";
 import { TextField } from "@/components/ui/text-field";
-import type { Role } from "@/lib/auth";
+import type { Role, SessionOutlet } from "@/lib/auth";
 import { readFormError } from "@/lib/auth";
 import { cn } from "@/lib/cn";
 import {
@@ -15,6 +15,7 @@ import {
   deactivateStaff,
   formatMobile,
   ROLES,
+  setStaffOutlets,
   type Staff,
   type StaffWithPassword,
 } from "@/lib/staff";
@@ -69,14 +70,63 @@ function RolePicker({
   );
 }
 
+/** Checkboxes for the outlets a person works at. */
+function OutletPicker({
+  outlets,
+  value,
+  onChange,
+  error,
+}: {
+  outlets: SessionOutlet[];
+  value: string[];
+  onChange: (ids: string[]) => void;
+  error?: string;
+}) {
+  return (
+    <fieldset>
+      <legend className="mb-1.5 text-sm font-medium text-ink">Works at</legend>
+      <div className="max-h-56 space-y-2 overflow-y-auto">
+        {outlets.map((outlet) => {
+          const selected = value.includes(outlet.id);
+          return (
+            <label
+              key={outlet.id}
+              className={cn(
+                "flex min-h-11 cursor-pointer items-center gap-3 rounded-control border px-3 py-2 transition-colors",
+                "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-brand",
+                selected ? "border-brand bg-brand-soft" : "border-line hover:bg-canvas",
+              )}
+            >
+              <input
+                type="checkbox"
+                name="outletIds"
+                value={outlet.id}
+                checked={selected}
+                onChange={() => onChange(selected ? value.filter((id) => id !== outlet.id) : [...value, outlet.id])}
+                className="size-4 accent-brand"
+              />
+              <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{outlet.name}</span>
+              <span className="font-mono text-xs text-muted">{outlet.code}</span>
+            </label>
+          );
+        })}
+      </div>
+      {error && <p className="mt-1.5 text-sm text-danger">{error}</p>}
+    </fieldset>
+  );
+}
+
 export function AddStaffDialog({
   open,
   roles,
+  outlets,
   onClose,
   onCreated,
 }: {
   open: boolean;
   roles: RoleOption[];
+  /** The outlets the signed-in person may assign people to. */
+  outlets: SessionOutlet[];
   onClose: () => void;
   onCreated: (result: StaffWithPassword) => void;
 }) {
@@ -84,6 +134,9 @@ export function AddStaffDialog({
   const [role, setRole] = useState<Role | "">("");
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
+  const [outletIds, setOutletIds] = useState<string[]>([]);
+  // With one outlet there is nothing to choose, and an owner has every outlet.
+  const chooseOutlets = outlets.length > 1 && role !== "" && role !== "owner";
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [alert, setAlert] = useState<{ message: string; requestId?: string }>();
   const [saving, setSaving] = useState(false);
@@ -101,6 +154,7 @@ export function AddStaffDialog({
           ? undefined
           : "Enter a mobile number or an email. The person signs in with it.",
       email: hasEmail ? emailProblem(email) : undefined,
+      outletIds: chooseOutlets && outletIds.length === 0 ? "Choose at least one outlet." : undefined,
     };
     setErrors(problems);
     setAlert(undefined);
@@ -114,6 +168,7 @@ export function AddStaffDialog({
           role,
           mobile: hasMobile ? mobile : undefined,
           email: hasEmail ? email : undefined,
+          outletIds: chooseOutlets ? outletIds : undefined,
         }),
       );
     } catch (error) {
@@ -167,6 +222,17 @@ export function AddStaffDialog({
           error={errors.email}
         />
         <RolePicker roles={roles} value={role} onChange={setRole} error={errors.role} />
+        {chooseOutlets && (
+          <OutletPicker
+            outlets={outlets}
+            value={outletIds}
+            onChange={(ids) => {
+              setOutletIds(ids);
+              setErrors((e) => ({ ...e, outletIds: undefined }));
+            }}
+            error={errors.outletIds}
+          />
+        )}
         <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
@@ -282,6 +348,67 @@ export function ChangeRoleDialog({
       <div className="space-y-4">
         {alert && <FormAlert message={alert} />}
         <RolePicker roles={roles} value={selected} onChange={setRole} />
+      </div>
+    </Dialog>
+  );
+}
+
+export function OutletsDialog({
+  staff,
+  outlets,
+  onClose,
+  onChanged,
+}: {
+  staff: Staff;
+  /** The outlets the signed-in person may assign people to. */
+  outlets: SessionOutlet[];
+  onClose: () => void;
+  onChanged: (staff: Staff) => void;
+}) {
+  const [selected, setSelected] = useState<string[]>(staff.outletIds);
+  const [alert, setAlert] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  // Outlets this person has that the signed-in person cannot see stay as they are.
+  const hidden = staff.outletIds.filter((id) => !outlets.some((o) => o.id === id));
+  const unchanged = selected.length === staff.outletIds.length && selected.every((id) => staff.outletIds.includes(id));
+
+  async function save() {
+    setSaving(true);
+    setAlert(undefined);
+    try {
+      onChanged(await setStaffOutlets(staff.id, selected));
+    } catch (error) {
+      setAlert(readFormError(error).message ?? "The outlets could not be changed.");
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Outlets"
+      description={`${staff.name} can only see and work with the outlets ticked here. A change applies at once.`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={() => void save()} loading={saving} disabled={unchanged}>
+            Save outlets
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {alert && <FormAlert message={alert} />}
+        <OutletPicker outlets={outlets} value={selected.filter((id) => !hidden.includes(id))} onChange={(ids) => setSelected([...hidden, ...ids])} />
+        {hidden.length > 0 && (
+          <p className="text-sm text-muted">
+            Also assigned to {hidden.length === 1 ? "1 outlet" : `${hidden.length} outlets`} that you do not work at or that is inactive. That stays as it is.
+          </p>
+        )}
+        {selected.length === 0 && <p className="text-sm text-warning">With no outlet, {staff.name} can sign in but has nothing to work with.</p>}
       </div>
     </Dialog>
   );

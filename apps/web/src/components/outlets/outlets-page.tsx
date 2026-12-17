@@ -5,6 +5,7 @@ import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { RequirePermission } from "@/components/session/require-permission";
+import { useSession } from "@/components/session/session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -192,6 +193,8 @@ function DeactivateOutletDialog({ outlet, onClose, onDone }: { outlet: Outlet; o
 }
 
 function OutletList() {
+  // The top bar lists the active outlets, so it is read again when one is switched on or off.
+  const { refresh: refreshSession } = useSession();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
@@ -227,6 +230,7 @@ function OutletList() {
       await activateOutlet(outlet.id);
       setNotice({ tone: "success", text: `${outlet.name} is active again.` });
       setReload((n) => n + 1);
+      void refreshSession();
     } catch (error) {
       setNotice({ tone: "danger", text: error instanceof ApiError ? error.message : "Something went wrong. Please try again." });
     }
@@ -238,7 +242,7 @@ function OutletList() {
   return (
     <>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
-        <PageHeader title="Outlets" description="The branches of your restaurant. Each has its own address, tax details and, soon, its own menu and staff." />
+        <PageHeader title="Outlets" description="The branches of your restaurant. Each has its own address, tax details, opening hours, settings and staff." />
         <Link href="/outlets/edit" className={addLink}>
           <Plus aria-hidden className="size-4" />
           Add outlet
@@ -347,6 +351,7 @@ function OutletList() {
             setDeactivating(null);
             setNotice({ tone: "success", text: `${outlet.name} is deactivated.` });
             setReload((n) => n + 1);
+            void refreshSession();
           }}
         />
       )}

@@ -150,6 +150,13 @@ export interface OutletSpecialDaysTable {
   updated_at: Timestamp;
 }
 
+export interface UserOutletsTable {
+  tenant_id: string;
+  user_id: string;
+  outlet_id: string;
+  created_at: Timestamp;
+}
+
 /** Every table the API can query. Add a table here when a migration creates it. */
 export interface Database {
   tenants: TenantsTable;
@@ -159,4 +166,5 @@ export interface Database {
   auth_tokens: AuthTokensTable;
   outlets: OutletsTable;
   outlet_special_days: OutletSpecialDaysTable;
+  user_outlets: UserOutletsTable;
 }
