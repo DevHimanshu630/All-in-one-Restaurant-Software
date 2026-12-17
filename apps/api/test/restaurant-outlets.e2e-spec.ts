@@ -75,12 +75,16 @@ describe('Restaurant profile and outlets (e2e)', () => {
       tenantId: res.body.tenant.id as string,
     };
   };
-  const onboard = async (ownerCookie: string, role: string) => {
+  const onboard = async (
+    ownerCookie: string,
+    role: string,
+    outletIds?: string[],
+  ) => {
     const number = mobile();
     const created = await http()
       .post('/api/v1/staff')
       .set('Cookie', ownerCookie)
-      .send({ name: 'Staff ' + role, role, mobile: number });
+      .send({ name: 'Staff ' + role, role, mobile: number, outletIds });
     const first = await http()
       .post('/api/v1/auth/login')
       .send({ identifier: number, password: created.body.temporaryPassword });
@@ -530,8 +534,8 @@ describe('Restaurant profile and outlets (e2e)', () => {
     });
 
     it('only owners and managers may manage outlets', async () => {
-      const manager = await onboard(owner.cookie, 'manager');
-      const waiter = await onboard(owner.cookie, 'waiter');
+      const manager = await onboard(owner.cookie, 'manager', [mainId]);
+      const waiter = await onboard(owner.cookie, 'waiter', [mainId]);
       expect((await list(manager)).status).toBe(200);
       expect((await list(waiter)).status).toBe(403);
       expect((await create(waiter, OUTLET)).status).toBe(403);

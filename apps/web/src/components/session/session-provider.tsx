@@ -12,7 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ApiError } from "@/lib/api-client";
-import { fetchSession, logout, type Session } from "@/lib/auth";
+import { fetchSession, logout, type Session, type SessionOutlet } from "@/lib/auth";
 
 interface SessionContextValue {
   session: Session;
@@ -20,6 +20,21 @@ interface SessionContextValue {
   signOut: () => Promise<void>;
   /** Reads the session again, for example after a password change. */
   refresh: () => Promise<Session | null>;
+  /** The outlet the person is working at now; null when they have none. */
+  outlet: SessionOutlet | null;
+  /** Switches to another of the person's outlets. */
+  setOutlet: (id: string) => void;
+}
+
+const OUTLET_KEY = "rms.outlet";
+
+/** The outlet chosen on this device last time, if any. */
+function rememberedOutlet(): string | null {
+  try {
+    return window.localStorage.getItem(OUTLET_KEY);
+  } catch {
+    return null;
+  }
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -49,6 +64,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [state, setState] = useState<State>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [outletId, setOutletId] = useState<string | null>(() => (typeof window === "undefined" ? null : rememberedOutlet()));
+
+  const setOutlet = useCallback((id: string) => {
+    setOutletId(id);
+    try {
+      window.localStorage.setItem(OUTLET_KEY, id);
+    } catch {
+      // Private browsing: the choice lasts until the page is closed.
+    }
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -106,8 +131,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   if (state.phase === "ready") {
+    const { outlets } = state.session;
+    // The remembered outlet, unless the person no longer has it.
+    const outlet = outlets.find((o) => o.id === outletId) ?? outlets[0] ?? null;
     return (
-      <SessionContext.Provider value={{ session: state.session, signOut, refresh }}>
+      <SessionContext.Provider value={{ session: state.session, signOut, refresh, outlet, setOutlet }}>
         {children}
       </SessionContext.Provider>
     );

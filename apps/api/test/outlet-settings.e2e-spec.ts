@@ -23,7 +23,8 @@ const email = (name: string) => `${name}-${RUN}@settings-test.example`;
 const PASSWORD = 'blue kettle forty';
 const NEW_PASSWORD = 'green ladder sixty';
 
-const week = (slots: { opens: string; closes: string }[]) =>
+type Slots = { opens: string; closes: string }[];
+const week = (slots: Slots): Record<string, Slots> =>
   Object.fromEntries(DAYS.map((day) => [day, slots]));
 const LUNCH_DINNER = [
   { opens: '11:00', closes: '15:00' },
@@ -205,7 +206,10 @@ describe('Outlet settings and opening hours (e2e)', () => {
     });
 
     it('saves two slots a day, one ending after midnight', async () => {
-      const weekly = { ...week(LUNCH_DINNER), monday: [] };
+      const weekly: Record<string, Slots> = {
+        ...week(LUNCH_DINNER),
+        monday: [],
+      };
       // Slots sent out of order come back in order.
       weekly.tuesday = [...LUNCH_DINNER].reverse();
       const res = await send('put', `/outlets/${owner.outletId}/hours`, {

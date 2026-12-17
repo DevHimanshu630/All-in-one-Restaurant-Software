@@ -12,12 +12,11 @@ import { ChoiceCards, FormSection } from "@/components/ui/form-section";
 import { SaveBar } from "@/components/ui/save-bar";
 import { Spinner } from "@/components/ui/spinner";
 import { TextField } from "@/components/ui/text-field";
-import { ApiError } from "@/lib/api-client";
 import { readFormError } from "@/lib/auth";
 import { type Address, addressProblems, EMPTY_ADDRESS, formatPhone, fssaiProblem, gstinProblem, phoneProblem, stateName } from "@/lib/india";
 import { createOutlet, getOutlet, GST_TYPES, type GstType, listOutlets, type Outlet, suggestCode, updateOutlet } from "@/lib/outlets";
 import { nameProblem } from "@/lib/validation";
-import { OutletHeader } from "./outlet-tabs";
+import { OutletHeader, OutletNotFound, type OutletProblem, outletProblem } from "./outlet-tabs";
 
 interface Values extends Address {
   name: string;
@@ -64,7 +63,7 @@ function validate(values: Values): Partial<Record<keyof Values, string>> {
   return problems;
 }
 
-type Phase = "loading" | "ready" | "missing" | "failed";
+type Phase = "loading" | "ready" | OutletProblem;
 
 function Form() {
   const router = useRouter();
@@ -98,7 +97,7 @@ function Form() {
       .then(() => setPhase("ready"))
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        setPhase(error instanceof ApiError && (error.status === 404 || error.status === 400) ? "missing" : "failed");
+        setPhase(outletProblem(error));
       });
     return () => controller.abort();
   }, []);
@@ -149,19 +148,7 @@ function Form() {
   }
 
   if (phase === "loading") return <Spinner label="Loading" />;
-  if (phase !== "ready") {
-    return (
-      <div role="alert" className="rounded-card border border-line bg-surface p-8 text-center">
-        <p className="font-medium text-ink">{phase === "missing" ? "This outlet does not exist" : "The outlet could not be loaded"}</p>
-        <p className="mt-1 text-sm text-muted">
-          {phase === "missing" ? "It may have been opened from an old link." : "Something went wrong. Please try again."}
-        </p>
-        <Link href="/outlets" className="mt-4 inline-flex h-10 items-center rounded-control border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-canvas">
-          Back to outlets
-        </Link>
-      </div>
-    );
-  }
+  if (phase !== "ready") return <OutletNotFound problem={phase} />;
 
   return (
     <>

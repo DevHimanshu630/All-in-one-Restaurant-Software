@@ -124,7 +124,11 @@ function rethrowDuplicate(error: unknown): never {
 export class OutletsService {
   constructor(private readonly tenantDb: TenantDbService) {}
 
-  async list(query: ListOutletsQuery): Promise<Paginated<Outlet>> {
+  /** The outlets the person may work with: all of them for an owner. */
+  async list(
+    actor: AuthContext,
+    query: ListOutletsQuery,
+  ): Promise<Paginated<Outlet>> {
     const column = { name: 'name', code: 'code', createdAt: 'created_at' }[
       query.sort.field
     ] as 'name' | 'code' | 'created_at';
@@ -133,6 +137,14 @@ export class OutletsService {
 
     return this.tenantDb.run(async (trx) => {
       let base = trx.selectFrom('outlets');
+      if (actor.role !== 'owner') {
+        base = base.where('id', 'in', (eb) =>
+          eb
+            .selectFrom('user_outlets')
+            .select('outlet_id')
+            .where('user_id', '=', actor.userId),
+        );
+      }
       if (query.status) base = base.where('status', '=', query.status);
       if (query.city) base = base.where('city', 'ilike', like(query.city));
       if (query.q) {
@@ -201,6 +213,17 @@ export class OutletsService {
           })
           .returningAll()
           .executeTakeFirstOrThrow();
+        // Whoever adds an outlet can work with it; an owner already can.
+        if (actor.role !== 'owner') {
+          await trx
+            .insertInto('user_outlets')
+            .values({
+              tenant_id: actor.tenantId,
+              user_id: actor.userId,
+              outlet_id: row.id,
+            })
+            .execute();
+        }
         await this.audit(trx, actor, 'outlet.created', {
           outletId: row.id,
           name: row.name,

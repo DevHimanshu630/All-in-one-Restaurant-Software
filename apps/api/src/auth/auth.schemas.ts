@@ -42,6 +42,10 @@ export const sessionUserSchema = z.object({
   }),
   tenant: z.object({ id: z.uuid(), name: z.string() }),
   permissions: z.array(z.string()),
+  /** The active outlets this person may work at. An owner has all of them. */
+  outlets: z.array(
+    z.object({ id: z.uuid(), name: z.string(), code: z.string() }),
+  ),
   /** True while the user still has the temporary password they were given. */
   mustChangePassword: z.boolean(),
   /** False while an email address is waiting to be confirmed. */
@@ -59,6 +63,13 @@ export const SESSION_USER_EXAMPLE: SessionUser = {
   },
   tenant: { id: '3f0c2a1e-9b7d-4c6a-8e5f-1a2b3c4d5e6f', name: 'Spice Garden' },
   permissions: ['dashboard.view', 'billing.use'],
+  outlets: [
+    {
+      id: '6d5c4b3a-2f1e-4d0c-9b8a-7f6e5d4c3b2a',
+      name: 'Spice Garden Bandra',
+      code: 'BAN',
+    },
+  ],
   mustChangePassword: false,
   emailVerified: true,
 };

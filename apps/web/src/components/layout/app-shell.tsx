@@ -178,8 +178,14 @@ export function AppShell({
           >
             <Menu aria-hidden className="size-5" />
           </button>
-          <div className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
-            {topBarStart ?? <span className="lg:hidden">{title}</span>}
+          <div className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold text-ink">
+            {topBarStart === undefined ? (
+              <span className="truncate lg:hidden">{title}</span>
+            ) : typeof topBarStart === "string" ? (
+              <span className="truncate">{topBarStart}</span>
+            ) : (
+              topBarStart
+            )}
           </div>
           {topBarEnd}
         </header>

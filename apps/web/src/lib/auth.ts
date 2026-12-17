@@ -3,6 +3,12 @@ import { ApiError } from "./api-client";
 
 export type Role = "owner" | "manager" | "cashier" | "waiter" | "kitchen";
 
+export interface SessionOutlet {
+  id: string;
+  name: string;
+  code: string;
+}
+
 export interface Session {
   user: {
     id: string;
@@ -13,6 +19,8 @@ export interface Session {
   };
   tenant: { id: string; name: string };
   permissions: string[];
+  /** The active outlets this person may work at. An owner has all of them. */
+  outlets: SessionOutlet[];
   /** True while the user still has the temporary password they were given. */
   mustChangePassword: boolean;
   /** False while an email address is waiting to be confirmed. */

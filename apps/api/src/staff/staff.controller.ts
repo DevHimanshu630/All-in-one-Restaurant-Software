@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -22,6 +23,8 @@ import {
   deactivateSchema,
   type ListStaffQuery,
   listStaffQuery,
+  type SetOutletsInput,
+  setOutletsSchema,
   STAFF_EXAMPLE,
   type Staff,
   staffIdSchema,
@@ -187,5 +190,34 @@ export class StaffController {
     @Param('id', { schema: staffIdSchema }) id: string,
   ): Promise<StaffWithPassword> {
     return this.staff.resetPassword(auth, id);
+  }
+
+  @Put(':id/outlets')
+  @ApiOperation({
+    summary: 'Set the outlets a staff member works at',
+    description:
+      'Replaces the whole list. The person can only see and change the outlets listed here; it takes effect on their next request. An owner has every outlet and cannot be assigned.',
+  })
+  @ApiResponse({
+    status: 200,
+    standardSchema: staffSchema,
+    example: STAFF_EXAMPLE,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'An outlet does not exist in this restaurant.',
+    standardSchema: apiErrorSchema,
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'The person is an owner.',
+    standardSchema: apiErrorSchema,
+  })
+  setOutlets(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: staffIdSchema }) id: string,
+    @Body({ schema: setOutletsSchema }) body: SetOutletsInput,
+  ): Promise<Staff> {
+    return this.staff.setOutlets(auth, id, body.outletIds);
   }
 }

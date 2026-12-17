@@ -94,3 +94,13 @@ Only changed values are stored, so changing a restaurant default reaches every o
 | `GET/PUT /outlets/:id/hours` | Weekly hours |
 | `PUT/DELETE /outlets/:id/special-days/:date` | A special day |
 | `GET /outlets/:id/open-status` | Open now, and the current business date |
+
+## Staff and outlets (RMS-37, RMS-38)
+
+- `user_outlets` (tenant, user, outlet) says which outlets a staff member works at. **Owners are not listed**: an owner has every outlet of the restaurant.
+- A person has **one role**, the same at every outlet they are assigned to. What they may do comes from the role (`permissions.ts`); where they may do it comes from the assignment. A different role per outlet is not built (decision of 16 Dec 2026).
+- `OutletAccessService.assert(auth, outletId)` is the outlet guard. Every endpoint that reads or changes one outlet calls it: 404 if the restaurant has no such outlet, **403 `OUTLET_FORBIDDEN`** if the person is not assigned to it. Every future outlet-level module (orders, bills, stock) must call it too.
+- The check runs on every request, so removing an assignment takes effect at once, not at the next sign-in.
+- `GET /auth/me` returns `outlets`: the **active** outlets the person may work at. The web app shows them in the top-bar switcher and remembers the last choice on the device. A person with none sees a notice on every screen.
+- Staff API: `POST /staff` takes `outletIds` (not needed when the restaurant has one active outlet, and ignored for an owner); `PUT /staff/:id/outlets` replaces the list. A manager can only assign people to outlets the manager works at. Changes are in the audit log as `staff.outlets_changed`.
+- `GET /outlets` returns only the caller's outlets. A non-owner who adds an outlet is assigned to it.

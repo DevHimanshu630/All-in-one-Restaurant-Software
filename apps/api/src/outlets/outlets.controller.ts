@@ -28,6 +28,7 @@ import {
   type UpdateOutletInput,
   updateOutletSchema,
 } from './outlets.schemas.js';
+import { OutletAccessService } from './outlet-access.service.js';
 import { OutletsService } from './outlets.service.js';
 
 @ApiTags('Outlets')
@@ -39,7 +40,10 @@ import { OutletsService } from './outlets.service.js';
   standardSchema: apiErrorSchema,
 })
 export class OutletsController {
-  constructor(private readonly outlets: OutletsService) {}
+  constructor(
+    private readonly outlets: OutletsService,
+    private readonly access: OutletAccessService,
+  ) {}
 
   @Get()
   @ApiOperation({
@@ -56,9 +60,10 @@ export class OutletsController {
     },
   })
   list(
+    @CurrentAuth() auth: AuthContext,
     @Query({ schema: listOutletsQuery }) query: ListOutletsQuery,
   ): Promise<Paginated<Outlet>> {
-    return this.outlets.list(query);
+    return this.outlets.list(auth, query);
   }
 
   @Post()
@@ -101,7 +106,11 @@ export class OutletsController {
     description: 'No such outlet in this restaurant.',
     standardSchema: apiErrorSchema,
   })
-  get(@Param('id', { schema: outletIdSchema }) id: string): Promise<Outlet> {
+  async get(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: outletIdSchema }) id: string,
+  ): Promise<Outlet> {
+    await this.access.assert(auth, id);
     return this.outlets.get(id);
   }
 
@@ -127,11 +136,12 @@ export class OutletsController {
     description: 'Another outlet has this name or code.',
     standardSchema: apiErrorSchema,
   })
-  update(
+  async update(
     @CurrentAuth() auth: AuthContext,
     @Param('id', { schema: outletIdSchema }) id: string,
     @Body({ schema: updateOutletSchema }) body: UpdateOutletInput,
   ): Promise<Outlet> {
+    await this.access.assert(auth, id);
     return this.outlets.update(auth, id, body);
   }
 
@@ -152,11 +162,12 @@ export class OutletsController {
     description: 'This is the last active outlet.',
     standardSchema: apiErrorSchema,
   })
-  deactivate(
+  async deactivate(
     @CurrentAuth() auth: AuthContext,
     @Param('id', { schema: outletIdSchema }) id: string,
     @Body({ schema: deactivateOutletSchema }) body: DeactivateOutletInput,
   ): Promise<Outlet> {
+    await this.access.assert(auth, id);
     return this.outlets.deactivate(auth, id, body.reason);
   }
 
@@ -171,10 +182,11 @@ export class OutletsController {
     standardSchema: outletSchema,
     example: OUTLET_EXAMPLE,
   })
-  activate(
+  async activate(
     @CurrentAuth() auth: AuthContext,
     @Param('id', { schema: outletIdSchema }) id: string,
   ): Promise<Outlet> {
+    await this.access.assert(auth, id);
     return this.outlets.activate(auth, id);
   }
 }

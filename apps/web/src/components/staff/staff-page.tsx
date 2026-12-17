@@ -1,6 +1,6 @@
 "use client";
 
-import { KeyRound, LogOut, MoreHorizontal, Search, ShieldCheck, UserCheck, UserPlus, UserX, Users } from "lucide-react";
+import { KeyRound, LogOut, MoreHorizontal, Search, ShieldCheck, Store, UserCheck, UserPlus, UserX, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { RequirePermission } from "@/components/session/require-permission";
@@ -13,6 +13,7 @@ import { ROLE_LABELS, type Session } from "@/lib/auth";
 import { cn } from "@/lib/cn";
 import {
   formatDateTime,
+  staffOutletsText,
   formatMobile,
   listStaff,
   type Page,
@@ -26,12 +27,13 @@ import {
 import {
   AddStaffDialog,
   ChangeRoleDialog,
+  OutletsDialog,
   DeactivateDialog,
   TemporaryPasswordDialog,
 } from "./staff-dialogs";
 
 type StatusFilter = "all" | "active" | "deactivated";
-type StaffAction = "role" | "password" | "signout" | "deactivate" | "reactivate";
+type StaffAction = "role" | "outlets" | "password" | "signout" | "deactivate" | "reactivate";
 
 const FILTERS: { value: StatusFilter; label: string }[] = [
   { value: "all", label: "All" },
@@ -111,6 +113,7 @@ function RowMenu({
     staff.status === "active"
       ? ([
           { key: "role", label: "Change role", icon: ShieldCheck },
+          ...(staff.role === "owner" ? [] : [{ key: "outlets", label: "Outlets", icon: Store } as const]),
           { key: "password", label: "New temporary password", icon: KeyRound },
           { key: "signout", label: "Sign out everywhere", icon: LogOut },
           { key: "deactivate", label: "Deactivate", icon: UserX, danger: true },
@@ -169,6 +172,7 @@ function StaffList() {
   const [adding, setAdding] = useState(false);
   const [password, setPassword] = useState<StaffWithPassword | null>(null);
   const [roleFor, setRoleFor] = useState<Staff | null>(null);
+  const [outletsFor, setOutletsFor] = useState<Staff | null>(null);
   const [deactivating, setDeactivating] = useState<Staff | null>(null);
   const [resetting, setResetting] = useState<Staff | null>(null);
   const [busy, setBusy] = useState(false);
@@ -220,6 +224,7 @@ function StaffList() {
   function onAction(action: StaffAction, staff: Staff) {
     setNotice(undefined);
     if (action === "role") setRoleFor(staff);
+    if (action === "outlets") setOutletsFor(staff);
     if (action === "deactivate") setDeactivating(staff);
     if (action === "password") setResetting(staff);
     if (action === "signout") {
@@ -333,9 +338,9 @@ function StaffList() {
             {/* Table from tablet width up */}
             <table className="hidden w-full table-fixed text-left md:table">
               <colgroup>
-                <col className="w-[38%]" />
-                <col className="w-[14%]" />
-                <col className="w-[20%]" />
+                <col className="w-[34%]" />
+                <col className="w-[22%]" />
+                <col className="w-[17%]" />
                 <col />
                 <col className="w-14" />
               </colgroup>
@@ -352,7 +357,12 @@ function StaffList() {
                 {page.data.map((staff) => (
                   <tr key={staff.id} className={cn(staff.status === "deactivated" && "bg-canvas/50")}>
                     <td className="px-4 py-3"><Person staff={staff} isSelf={staff.id === session.user.id} /></td>
-                    <td className="px-4 py-3 text-sm text-ink">{ROLE_LABELS[staff.role]}</td>
+                    <td className="px-4 py-3 text-sm text-ink">
+                      {ROLE_LABELS[staff.role]}
+                      <span className={cn("block truncate text-xs", staff.role !== "owner" && staff.outletIds.length === 0 ? "text-warning" : "text-muted")} title={staffOutletsText(staff, session.outlets)}>
+                        {staffOutletsText(staff, session.outlets)}
+                      </span>
+                    </td>
                     <td className="px-4 py-3"><StatusBadge staff={staff} /></td>
                     <td className="whitespace-nowrap px-4 py-3 text-sm text-muted">{formatDateTime(staff.lastLoginAt)}</td>
                     <td className="px-2 py-2"><RowMenu staff={staff} session={session} onAction={onAction} /></td>
@@ -372,6 +382,7 @@ function StaffList() {
                   <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-12 text-sm">
                     <span className="font-medium text-ink">{ROLE_LABELS[staff.role]}</span>
                     <StatusBadge staff={staff} />
+                    <span className={cn("basis-full", staff.role !== "owner" && staff.outletIds.length === 0 ? "text-warning" : "text-muted")}>{staffOutletsText(staff, session.outlets)}</span>
                     <span className="text-muted">Last sign-in: {formatDateTime(staff.lastLoginAt)}</span>
                   </div>
                 </li>
@@ -404,6 +415,7 @@ function StaffList() {
         <AddStaffDialog
           open
           roles={assignableRoles}
+          outlets={session.outlets}
           onClose={() => setAdding(false)}
           onCreated={(result) => {
             setAdding(false);
@@ -421,6 +433,18 @@ function StaffList() {
           onChanged={(staff) => {
             setRoleFor(null);
             setNotice({ tone: "success", text: `${staff.name} is now ${ROLE_LABELS[staff.role]}.` });
+            refresh();
+          }}
+        />
+      )}
+      {outletsFor && (
+        <OutletsDialog
+          staff={outletsFor}
+          outlets={session.outlets}
+          onClose={() => setOutletsFor(null)}
+          onChanged={(staff) => {
+            setOutletsFor(null);
+            setNotice({ tone: "success", text: `${staff.name} now works at: ${staffOutletsText(staff, session.outlets)}.` });
             refresh();
           }}
         />
