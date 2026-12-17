@@ -215,6 +215,206 @@ export const listItemsQuery = paginationQuery(
 });
 export type ListItemsQuery = z.infer<typeof listItemsQuery>;
 
+// --- Variants ----------------------------------------------------------------
+
+export const variantSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  pricePaise: z.number().int(),
+  isDefault: z.boolean(),
+  status,
+});
+export type Variant = z.infer<typeof variantSchema>;
+
+const variantInput = z.object({
+  /** Leave out for a new variant. */
+  id: id('variant').optional(),
+  name: z
+    .string()
+    .trim()
+    .min(1, { error: 'Enter a name, for example Half.' })
+    .max(40),
+  pricePaise,
+  isDefault: z.boolean().optional(),
+  status: status.optional(),
+});
+
+/** The whole list of an item's variants, in order. An empty list removes them. */
+export const setVariantsSchema = z.object({
+  variants: z
+    .array(variantInput)
+    .max(12, { error: 'Use at most 12 variants.' })
+    .superRefine((variants, ctx) => {
+      const seen = new Set<string>();
+      variants.forEach((variant, index) => {
+        const key = variant.name.toLowerCase();
+        if (seen.has(key)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [index, 'name'],
+            message: 'Two variants have this name.',
+          });
+        }
+        seen.add(key);
+      });
+      if (variants.filter((v) => v.isDefault).length > 1) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Choose one default variant.',
+        });
+      }
+    }),
+});
+export type SetVariantsInput = z.infer<typeof setVariantsSchema>;
+
+// --- Add-ons (modifier groups) -----------------------------------------------
+
+export const modifierOptionSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  pricePaise: z.number().int(),
+  foodType: foodType.nullable(),
+  status,
+});
+
+export const modifierGroupSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  /** 1 or more makes a choice compulsory. */
+  minSelect: z.number().int(),
+  maxSelect: z.number().int(),
+  status,
+  options: z.array(modifierOptionSchema),
+  /** Items this group is offered with. */
+  usedBy: z.number().int(),
+});
+export type ModifierGroup = z.infer<typeof modifierGroupSchema>;
+
+const optionInput = z.object({
+  id: id('option').optional(),
+  name: z
+    .string()
+    .trim()
+    .min(1, { error: 'Enter a name, for example Extra cheese.' })
+    .max(60),
+  pricePaise,
+  foodType: z.preprocess(blankToNull, foodType.nullable()).optional(),
+  status: status.optional(),
+});
+
+export const saveModifierGroupSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, { error: "Enter the group's name." })
+      .max(60),
+    minSelect: z
+      .number({ error: 'Enter a number.' })
+      .int()
+      .min(0, { error: 'Enter 0 or more.' })
+      .max(20),
+    maxSelect: z
+      .number({ error: 'Enter a number.' })
+      .int()
+      .min(1, { error: 'Enter 1 or more.' })
+      .max(20),
+    status: status.optional(),
+    options: z
+      .array(optionInput)
+      .min(1, { error: 'Add at least one option.' })
+      .max(40, { error: 'Use at most 40 options.' }),
+  })
+  .superRefine((group, ctx) => {
+    if (group.minSelect > group.maxSelect) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['maxSelect'],
+        message: 'The most a guest can choose cannot be less than the least.',
+      });
+    }
+    const usable = group.options.filter((o) => o.status !== 'inactive').length;
+    if (group.minSelect > usable) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['minSelect'],
+        message: 'There are not enough options to choose this many.',
+      });
+    }
+    const seen = new Set<string>();
+    group.options.forEach((option, index) => {
+      const key = option.name.toLowerCase();
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['options', index, 'name'],
+          message: 'Two options have this name.',
+        });
+      }
+      seen.add(key);
+    });
+  });
+export type SaveModifierGroupInput = z.infer<typeof saveModifierGroupSchema>;
+
+export const setItemGroupsSchema = z.object({
+  /** The groups offered with the item, in order. */
+  groupIds: z
+    .array(id('add-on group'))
+    .max(20)
+    .refine((ids) => new Set(ids).size === ids.length, {
+      error: 'A group appears twice.',
+    }),
+});
+export type SetItemGroupsInput = z.infer<typeof setItemGroupsSchema>;
+
+// --- Prices by outlet --------------------------------------------------------
+
+export const CHANNELS = ['dine_in', 'takeaway', 'delivery'] as const;
+export const channelSchema = z.enum(CHANNELS, {
+  error: 'Choose dine-in, takeaway or delivery.',
+});
+
+export const setOutletPricesSchema = z.object({
+  prices: z
+    .array(
+      z.object({
+        /** Empty for an item without variants. */
+        variantId: id('variant').nullable().optional(),
+        /** Empty for the outlet's price on every channel. */
+        channel: channelSchema.nullable().optional(),
+        /** `null` removes the outlet's own price, so the menu price applies. */
+        pricePaise: pricePaise.nullable(),
+      }),
+    )
+    .max(60),
+});
+export type SetOutletPricesInput = z.infer<typeof setOutletPricesSchema>;
+
+export const itemPricesSchema = z.object({
+  itemId: z.uuid(),
+  name: z.string(),
+  /** The menu price, used where an outlet has none of its own. */
+  pricePaise: z.number().int(),
+  variants: z.array(
+    z.object({ id: z.uuid(), name: z.string(), pricePaise: z.number().int() }),
+  ),
+  /** The outlets the caller may work with. */
+  outlets: z.array(
+    z.object({
+      outletId: z.uuid(),
+      outletName: z.string(),
+      prices: z.array(
+        z.object({
+          variantId: z.uuid().nullable(),
+          channel: channelSchema.nullable(),
+          pricePaise: z.number().int(),
+        }),
+      ),
+    }),
+  ),
+});
+export type ItemPrices = z.infer<typeof itemPricesSchema>;
+
 export const itemSchema = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -233,6 +433,14 @@ export const itemSchema = z.object({
   archived: z.boolean(),
   /** False when the item or its category is inactive or archived. */
   sellable: z.boolean(),
+  /**
+   * Sizes such as Half and Full, in order. When there is at least one active
+   * variant the guest chooses one and pays its price; `pricePaise` then
+   * repeats the default variant's price.
+   */
+  variants: z.array(variantSchema),
+  /** The add-on groups offered with this item, in order. */
+  modifierGroupIds: z.array(z.uuid()),
   createdAt: z.iso.datetime(),
 });
 export type Item = z.infer<typeof itemSchema>;
@@ -258,6 +466,8 @@ export const ITEM_EXAMPLE: Item = {
   status: 'active',
   archived: false,
   sellable: true,
+  variants: [],
+  modifierGroupIds: [],
   createdAt: '2026-12-17T07:30:00.000Z',
 };
 

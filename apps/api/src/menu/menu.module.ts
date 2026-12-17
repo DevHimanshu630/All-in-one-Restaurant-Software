@@ -1,4 +1,10 @@
 import { Module } from '@nestjs/common';
+import { OutletsModule } from '../outlets/outlets.module.js';
+import {
+  ItemExtrasController,
+  ModifierGroupsController,
+} from './menu-extras.controller.js';
+import { MenuExtrasService } from './menu-extras.service.js';
 import {
   CategoriesController,
   ItemsController,
@@ -7,8 +13,15 @@ import {
 import { MenuService } from './menu.service.js';
 
 @Module({
-  controllers: [TaxRatesController, CategoriesController, ItemsController],
-  providers: [MenuService],
-  exports: [MenuService],
+  imports: [OutletsModule],
+  controllers: [
+    TaxRatesController,
+    CategoriesController,
+    ItemsController,
+    ItemExtrasController,
+    ModifierGroupsController,
+  ],
+  providers: [MenuService, MenuExtrasService],
+  exports: [MenuService, MenuExtrasService],
 })
 export class MenuModule {}
