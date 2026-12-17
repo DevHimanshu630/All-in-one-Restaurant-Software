@@ -1,0 +1,165 @@
+import { api } from "./api";
+import { formatInr } from "./money";
+import type { Page } from "./staff";
+
+export type RecordStatus = "active" | "inactive";
+export type FoodType = "veg" | "non_veg" | "egg";
+
+export interface TaxRate {
+  id: string;
+  name: string;
+  /** Hundredths of a percent: 5% is 500. */
+  rateBps: number;
+  cgstBps: number;
+  sgstBps: number;
+  isDefault: boolean;
+  status: RecordStatus;
+  usedBy: number;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  description: string | null;
+  position: number;
+  taxRateId: string | null;
+  status: RecordStatus;
+  archived: boolean;
+  itemCount: number;
+}
+
+export interface AppliedTax {
+  id: string;
+  name: string;
+  rateBps: number;
+  source: "item" | "category" | "default";
+}
+
+export interface Item {
+  id: string;
+  name: string;
+  categoryId: string;
+  categoryName: string;
+  code: string | null;
+  description: string | null;
+  foodType: FoodType;
+  pricePaise: number;
+  taxRateId: string | null;
+  tax: AppliedTax;
+  hsnCode: string | null;
+  position: number;
+  status: RecordStatus;
+  archived: boolean;
+  sellable: boolean;
+  createdAt: string;
+}
+
+export interface ItemInput {
+  name: string;
+  categoryId: string;
+  foodType: FoodType;
+  pricePaise: number;
+  code: string;
+  description: string;
+  taxRateId: string | null;
+  hsnCode: string;
+  status?: RecordStatus;
+}
+
+export const FOOD_TYPES: { value: FoodType; label: string; description: string }[] = [
+  { value: "veg", label: "Veg", description: "No meat, fish or egg." },
+  { value: "non_veg", label: "Non-veg", description: "Contains meat, chicken or fish." },
+  { value: "egg", label: "Egg", description: "Contains egg, but no meat or fish." },
+];
+export const FOOD_LABELS: Record<FoodType, string> = { veg: "Veg", non_veg: "Non-veg", egg: "Egg" };
+
+// GST rates
+export const listTaxRates = (signal?: AbortSignal) => api<TaxRate[]>("/menu/tax-rates", { signal });
+export const createTaxRate = (input: { name: string; rateBps: number; isDefault?: boolean }) =>
+  api<TaxRate>("/menu/tax-rates", { method: "POST", body: input });
+export const updateTaxRate = (id: string, input: Partial<{ name: string; rateBps: number; isDefault: true; status: RecordStatus }>) =>
+  api<TaxRate>(`/menu/tax-rates/${id}`, { method: "PATCH", body: input });
+
+// Categories
+export const listCategories = (archived = false, signal?: AbortSignal) =>
+  api<Category[]>("/menu/categories", { signal, query: { archived: archived ? "true" : undefined } });
+export const createCategory = (input: { name: string; description: string; taxRateId: string | null }) =>
+  api<Category>("/menu/categories", { method: "POST", body: input });
+export const updateCategory = (id: string, input: Partial<{ name: string; description: string; taxRateId: string | null; status: RecordStatus }>) =>
+  api<Category>(`/menu/categories/${id}`, { method: "PATCH", body: input });
+export const reorderCategories = (ids: string[]) => api<Category[]>("/menu/categories/reorder", { method: "POST", body: { ids } });
+export const archiveCategory = (id: string) => api<Category>(`/menu/categories/${id}/archive`, { method: "POST" });
+export const restoreCategory = (id: string) => api<Category>(`/menu/categories/${id}/restore`, { method: "POST" });
+export const deleteCategory = (id: string) => api<void>(`/menu/categories/${id}`, { method: "DELETE" });
+
+// Items
+export const listItems = (
+  query: { page: number; pageSize?: number; categoryId?: string; q?: string; foodType?: FoodType; archived?: boolean; sort?: string },
+  signal?: AbortSignal,
+) =>
+  api<Page<Item>>("/menu/items", {
+    signal,
+    query: {
+      page: query.page,
+      pageSize: query.pageSize ?? 50,
+      sort: query.sort,
+      categoryId: query.categoryId,
+      q: query.q || undefined,
+      foodType: query.foodType,
+      archived: query.archived ? "true" : undefined,
+    },
+  });
+export const getItem = (id: string, signal?: AbortSignal) => api<Item>(`/menu/items/${id}`, { signal });
+export const createItem = (input: ItemInput) => api<Item>("/menu/items", { method: "POST", body: input });
+export const updateItem = (id: string, input: Partial<ItemInput>) => api<Item>(`/menu/items/${id}`, { method: "PATCH", body: input });
+export const archiveItem = (id: string) => api<Item>(`/menu/items/${id}/archive`, { method: "POST" });
+export const restoreItem = (id: string) => api<Item>(`/menu/items/${id}/restore`, { method: "POST" });
+
+/** 500 → "5%", 250 → "2.5%", 1225 → "12.25%". */
+export function formatRate(bps: number): string {
+  return `${Number((bps / 100).toFixed(2))}%`;
+}
+
+/** "5" or "2.5" typed as a percentage → 500 or 250; undefined when it is not a percentage. */
+export function parseRate(text: string): number | undefined {
+  const value = text.trim().replace(/%$/, "").trim();
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(value)) return undefined;
+  const bps = Math.round(Number(value) * 100);
+  return bps <= 10000 ? bps : undefined;
+}
+
+/** "249", "249.5" or "1,249.50" typed as rupees → paise; undefined when it is not an amount. */
+export function parseRupees(text: string): number | undefined {
+  const value = text.trim().replace(/^₹\s*/, "").replace(/,/g, "");
+  const match = /^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(value);
+  if (!match) return undefined;
+  return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+}
+
+/** 24900 → "249", 24950 → "249.50": what goes back into a price field. */
+export function rupeesText(paise: number): string {
+  const fraction = paise % 100;
+  return fraction === 0 ? String(paise / 100) : `${Math.floor(paise / 100)}.${String(fraction).padStart(2, "0")}`;
+}
+
+export function priceProblem(text: string): string | undefined {
+  if (text.trim() === "") return "Enter a price. Use 0 for something given free.";
+  return parseRupees(text) === undefined ? "Enter an amount such as 249 or 249.50." : undefined;
+}
+
+/** "GST 5% · from the category" for an item's tax line. */
+export function taxLine(tax: AppliedTax): string {
+  const from = { item: "set on this item", category: "from its category", default: "restaurant default" }[tax.source];
+  return `${tax.name} · ${from}`;
+}
+
+/** What a ₹ price costs the guest with GST, for the hint under a price. */
+export function priceWithTax(pricePaise: number, rateBps: number, pricesIncludeTax: boolean): string {
+  if (rateBps === 0) return "No GST is charged on this item.";
+  if (pricesIncludeTax) {
+    const base = Math.round((pricePaise * 10000) / (10000 + rateBps));
+    return `Includes ${formatInr(pricePaise - base)} GST at ${formatRate(rateBps)}.`;
+  }
+  const tax = Math.round((pricePaise * rateBps) / 10000);
+  return `The guest pays ${formatInr(pricePaise + tax)} with GST at ${formatRate(rateBps)}.`;
+}

@@ -30,7 +30,7 @@ export const TENANT_NAV: NavItem[] = [
   { label: "Orders", icon: "orders", permission: "orders.manage" },
   { label: "Kitchen", icon: "kitchen", permission: "kitchen.use" },
   { label: "Tables", icon: "tables", permission: "orders.manage" },
-  { label: "Menu", icon: "menu", permission: "menu.manage" },
+  { label: "Menu", icon: "menu", href: "/menu", permission: "menu.manage" },
   { label: "Inventory", icon: "inventory", permission: "restaurant.manage" },
   { label: "Reports", icon: "reports", permission: "reports.view" },
   { label: "Outlets", icon: "restaurants", href: "/outlets", permission: "restaurant.manage" },

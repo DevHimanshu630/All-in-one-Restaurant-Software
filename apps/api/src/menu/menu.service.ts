@@ -430,6 +430,11 @@ export class MenuService {
           query.archived ? 'is not' : 'is',
           null,
         );
+      // Items of an archived category are hidden with it; restoring the
+      // category brings them back.
+      if (!query.archived) {
+        base = base.where('menu_categories.archived_at', 'is', null);
+      }
       if (query.categoryId) {
         base = base.where('menu_items.category_id', '=', query.categoryId);
       }

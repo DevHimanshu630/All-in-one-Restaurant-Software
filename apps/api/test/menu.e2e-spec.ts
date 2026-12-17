@@ -337,6 +337,16 @@ describe('Menu: GST rates, categories and items (e2e)', () => {
       // The item is kept, but cannot be sold while its category is archived.
       const chai = await get(`/menu/items/${created.body.id}`, owner.cookie);
       expect(chai.body).toMatchObject({ archived: false, sellable: false });
+      // It leaves the list of current items, and is not among the archived
+      // items either: it comes back with its category.
+      const listed = await get('/menu/items?q=chai', owner.cookie);
+      expect(listed.body.data).toEqual([]);
+      expect(listed.body.meta.total).toBe(0);
+      const amongArchived = await get(
+        '/menu/items?q=chai&archived=true',
+        owner.cookie,
+      );
+      expect(amongArchived.body.data).toEqual([]);
       // Nothing new can be put into an archived category.
       const blocked = await item(drinks, 'Filter Coffee');
       expect(blocked.status).toBe(400);
@@ -357,6 +367,8 @@ describe('Menu: GST rates, categories and items (e2e)', () => {
       ]);
       const back = await get(`/menu/items/${created.body.id}`, owner.cookie);
       expect(back.body.sellable).toBe(true);
+      const again = await get('/menu/items?q=chai', owner.cookie);
+      expect(again.body.data).toHaveLength(1);
       expect(
         await auditOf(owner.tenantId, 'menu.category_archived'),
       ).toHaveLength(1);
