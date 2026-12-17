@@ -152,6 +152,7 @@ export class AuthService {
             tenant,
             permissions: [...permissionsFor(user.role)],
             outlets: [outlet],
+            onboardingComplete: false,
             mustChangePassword: false,
             emailVerified: false,
           };
@@ -222,6 +223,7 @@ export class AuthService {
             'users.must_change_password',
             'users.email_verified_at',
             'tenants.name as tenant_name',
+            'tenants.onboarding_completed_at',
             'tenants.status as tenant_status',
           ])
           .where((eb) =>
@@ -331,6 +333,7 @@ export class AuthService {
         tenant: { id: user.tenant_id, name: user.tenant_name },
         permissions: [...permissionsFor(user.role)],
         outlets: await this.outletsOf(user.tenant_id, user.id, user.role),
+        onboardingComplete: user.onboarding_completed_at !== null,
         mustChangePassword: user.must_change_password,
         emailVerified: !user.email || user.email_verified_at !== null,
       },
@@ -446,6 +449,7 @@ export class AuthService {
         'users.email_verified_at',
         'tenants.id as tenant_id',
         'tenants.name as tenant_name',
+        'tenants.onboarding_completed_at',
       ])
       .where('users.id', '=', auth.userId)
       .where('users.tenant_id', '=', auth.tenantId)
@@ -461,6 +465,7 @@ export class AuthService {
       tenant: { id: row.tenant_id, name: row.tenant_name },
       permissions: [...permissionsFor(row.role)],
       outlets: await this.outletsOf(row.tenant_id, row.id, row.role),
+      onboardingComplete: row.onboarding_completed_at !== null,
       mustChangePassword: row.must_change_password,
       emailVerified: !row.email || row.email_verified_at !== null,
     };

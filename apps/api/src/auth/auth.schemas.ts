@@ -46,6 +46,8 @@ export const sessionUserSchema = z.object({
   outlets: z.array(
     z.object({ id: z.uuid(), name: z.string(), code: z.string() }),
   ),
+  /** False until the owner has finished the setup wizard. */
+  onboardingComplete: z.boolean(),
   /** True while the user still has the temporary password they were given. */
   mustChangePassword: z.boolean(),
   /** False while an email address is waiting to be confirmed. */
@@ -70,6 +72,7 @@ export const SESSION_USER_EXAMPLE: SessionUser = {
       code: 'BAN',
     },
   ],
+  onboardingComplete: true,
   mustChangePassword: false,
   emailVerified: true,
 };

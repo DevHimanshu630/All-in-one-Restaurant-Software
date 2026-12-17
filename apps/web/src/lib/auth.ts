@@ -21,6 +21,8 @@ export interface Session {
   permissions: string[];
   /** The active outlets this person may work at. An owner has all of them. */
   outlets: SessionOutlet[];
+  /** False until the owner has finished the setup wizard. */
+  onboardingComplete: boolean;
   /** True while the user still has the temporary password they were given. */
   mustChangePassword: boolean;
   /** False while an email address is waiting to be confirmed. */
@@ -79,6 +81,8 @@ export function can(session: Session, permission: string): boolean {
 
 /** The first screen a user sees, chosen by what their role may open. */
 export function homePath(session: Session): string {
+  // A new owner is taken through setup first; they can leave it and come back.
+  if (session.user.role === "owner" && !session.onboardingComplete) return "/setup";
   return can(session, "dashboard.view") ? "/dashboard" : "/welcome";
 }
 

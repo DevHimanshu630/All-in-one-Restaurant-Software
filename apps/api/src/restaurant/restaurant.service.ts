@@ -6,9 +6,12 @@ import type { StateCode } from '../common/india.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
 import type { TenantsTable } from '../database/types.js';
 import { RequestContext } from '../logging/request-context.js';
-import type {
-  Restaurant,
-  UpdateRestaurantInput,
+import { ApiException } from '../common/api-error.js';
+import {
+  ONBOARDING_STEPS,
+  type Onboarding,
+  type Restaurant,
+  type UpdateRestaurantInput,
 } from './restaurant.schemas.js';
 
 type Row = Selectable<TenantsTable>;
@@ -130,6 +133,85 @@ export class RestaurantService {
         })
         .execute();
       return toRestaurant(after);
+    });
+  }
+
+  // --- Setup wizard --------------------------------------------------------
+
+  async onboarding(): Promise<Onboarding> {
+    const row = await this.tenantDb.run((trx) =>
+      trx
+        .selectFrom('tenants')
+        .select(['onboarding_step', 'onboarding_completed_at'])
+        .executeTakeFirstOrThrow(),
+    );
+    return {
+      step: row.onboarding_step,
+      completed: row.onboarding_completed_at !== null,
+    };
+  }
+
+  /** Remembers that a step is finished. Progress never goes backwards. */
+  async finishOnboardingStep(step: number): Promise<Onboarding> {
+    return this.tenantDb.run(async (trx) => {
+      const before = await trx
+        .selectFrom('tenants')
+        .select(['id', 'onboarding_step', 'onboarding_completed_at'])
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      const next = Math.max(before.onboarding_step, step);
+      if (next !== before.onboarding_step) {
+        await trx
+          .updateTable('tenants')
+          .set({ onboarding_step: next })
+          .where('id', '=', before.id)
+          .execute();
+      }
+      return {
+        step: next,
+        completed: before.onboarding_completed_at !== null,
+      };
+    });
+  }
+
+  /** Ends the wizard. The profile must be complete, since bills are printed from it. */
+  async completeOnboarding(actor: AuthContext): Promise<Onboarding> {
+    return this.tenantDb.run(async (trx) => {
+      const row = await trx
+        .selectFrom('tenants')
+        .selectAll()
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      if (row.onboarding_completed_at) {
+        return { step: ONBOARDING_STEPS, completed: true };
+      }
+      if (!isComplete(row)) {
+        throw new ApiException(
+          409,
+          'ONBOARDING_INCOMPLETE',
+          'Fill in the restaurant details first.',
+        );
+      }
+      await trx
+        .updateTable('tenants')
+        .set({
+          onboarding_step: ONBOARDING_STEPS,
+          onboarding_completed_at: new Date(),
+        })
+        .where('id', '=', row.id)
+        .execute();
+      const request = RequestContext.get();
+      await trx
+        .insertInto('audit_logs')
+        .values({
+          tenant_id: actor.tenantId,
+          user_id: actor.userId,
+          action: 'restaurant.onboarding_completed',
+          ip: request?.ip ?? null,
+          user_agent: request?.userAgent ?? null,
+        })
+        .execute();
+      return { step: ONBOARDING_STEPS, completed: true };
     });
   }
 }
