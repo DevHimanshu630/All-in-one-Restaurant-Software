@@ -305,6 +305,40 @@ describe('Staff and outlets (e2e)', () => {
       await get(`/outlets/${andheri}/open-status`, waiter.cookie).expect(403);
     });
 
+    it('puts staff added by a one-outlet manager at that outlet without asking', async () => {
+      // The restaurant has several outlets, but this manager has one: there
+      // is nothing for them to choose.
+      const res = await send('post', '/staff', managerA.cookie, {
+        name: 'Counter Hand',
+        role: 'cashier',
+        mobile: `9${String(randomInt(100_000_000, 999_999_999))}`,
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.staff.outletIds).toEqual([andheri]);
+    });
+
+    it('asks a manager with several outlets which ones, and refuses one with none', async () => {
+      const two = await addStaff(owner.cookie, 'manager', [andheri, bandra]);
+      const ask = await send('post', '/staff', two.cookie, {
+        name: 'Which Outlet',
+        role: 'waiter',
+        mobile: `9${String(randomInt(100_000_000, 999_999_999))}`,
+      });
+      expect(ask.status).toBe(400);
+      expect(ask.body.error.details[0].field).toBe('outletIds');
+
+      await send('put', `/staff/${two.id}/outlets`, owner.cookie, {
+        outletIds: [],
+      }).expect(200);
+      const none = await send('post', '/staff', two.cookie, {
+        name: 'No Outlet',
+        role: 'waiter',
+        mobile: `9${String(randomInt(100_000_000, 999_999_999))}`,
+      });
+      expect(none.status).toBe(403);
+      expect(none.body.error.message).toMatch(/not assigned to an outlet/);
+    });
+
     it('lets a manager assign people only to outlets the manager works at', async () => {
       const ok = await addStaff(managerA.cookie, 'waiter', [andheri]);
       const refused = await send('post', '/staff', managerA.cookie, {

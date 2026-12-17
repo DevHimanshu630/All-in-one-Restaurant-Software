@@ -437,14 +437,28 @@ export class StaffService {
       await this.assertActorHasOutlets(trx, actor, requested);
       return requested;
     }
-    // With one place to work, there is nothing to choose.
-    const active = await trx
+    // The outlets this person could be put at: every active outlet for an
+    // owner, the active outlets the manager works at otherwise.
+    let choices = trx
       .selectFrom('outlets')
       .select('id')
-      .where('status', '=', 'active')
-      .limit(2)
-      .execute();
+      .where('status', '=', 'active');
+    if (actor.role !== 'owner') {
+      choices = choices.where('id', 'in', (eb) =>
+        eb
+          .selectFrom('user_outlets')
+          .select('outlet_id')
+          .where('user_id', '=', actor.userId),
+      );
+    }
+    const active = await choices.limit(2).execute();
+    // With one place to work, there is nothing to choose.
     if (active.length === 1) return [active[0].id];
+    if (active.length === 0 && actor.role !== 'owner') {
+      throw forbidden(
+        'You are not assigned to an outlet, so you cannot add staff. Ask the owner to assign you to one.',
+      );
+    }
     throw new ApiException(
       400,
       'VALIDATION_FAILED',
