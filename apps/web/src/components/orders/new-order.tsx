@@ -9,7 +9,7 @@ import { TextField } from "@/components/ui/text-field";
 import { readFormError } from "@/lib/auth";
 import { cn } from "@/lib/cn";
 import type { Channel } from "@/lib/menu";
-import { createOrder, type Customer, type DiningTable, listTables, type OrderSetup, searchCustomers } from "@/lib/orders";
+import { createOrder, type Customer, type DiningTable, listTables, type OrderSetup, saveCustomer, searchCustomers } from "@/lib/orders";
 import { CHANNEL_LABELS } from "@/lib/outlet-menu";
 
 const HINTS: Record<Channel, string> = { dine_in: "Guests eat here, at a table.", takeaway: "The guest collects the food.", delivery: "You deliver to the guest's address." };
@@ -86,10 +86,15 @@ export function NewOrderDialog({ outletId, setup, tableId, onClose }: { outletId
     if (Object.keys(problems).length > 0) return;
     setBusy(true);
     try {
+      // A new name with a mobile number is remembered, so the guest is found next time.
+      let linked = customerId;
+      if (!linked && type !== "dine_in" && name.trim().length >= 2 && phone.trim() !== "") {
+        linked = (await saveCustomer({ name: name.trim(), phone: phone.trim(), address: type === "delivery" ? address.trim() : undefined })).id;
+      }
       const order = await createOrder(outletId, {
         orderType: type,
         ...(type === "dine_in" ? { tableId: table ?? null, guests: guests.trim() === "" ? null : Number(guests) } : {}),
-        ...(type !== "dine_in" || name.trim() !== "" || phone.trim() !== "" ? { customerId: customerId ?? null, customerName: name.trim(), customerPhone: phone.trim() } : {}),
+        ...(type !== "dine_in" || name.trim() !== "" || phone.trim() !== "" ? { customerId: linked ?? null, customerName: name.trim(), customerPhone: phone.trim() } : {}),
         ...(type === "delivery" ? { deliveryAddress: address.trim(), deliveryNotes: landmark.trim() } : {}),
       });
       router.push(`/orders/order?id=${order.id}`);

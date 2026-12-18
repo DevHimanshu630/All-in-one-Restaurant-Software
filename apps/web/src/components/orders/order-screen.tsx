@@ -36,6 +36,7 @@ import {
   LIVE,
   listTables,
   nextStep,
+  saveCustomer,
   type Order,
   type OrderItem,
   type OrderSetup,
@@ -125,10 +126,17 @@ function DetailsDialog({ order, setup, tables, onClose, save }: { order: Order; 
     setFormError(undefined);
     if (Object.keys(problems).length > 0) return;
     setBusy(true);
+    // A new name with a mobile number is remembered, so the guest is found next time.
+    let linked = customerId;
+    if (!linked && name.trim().length >= 2 && phone.trim() !== "") {
+      linked = await saveCustomer({ name: name.trim(), phone: phone.trim(), address: order.orderType === "delivery" ? address.trim() : undefined })
+        .then((customer) => customer.id)
+        .catch(() => null);
+    }
     const failed = await save(
       {
         ...(dineIn ? { guests: guests.trim() === "" ? null : Number(guests), waiterId: waiterId || null } : {}),
-        customerId: customerId ?? null,
+        customerId: linked ?? null,
         customerName: name.trim(),
         customerPhone: phone.trim(),
         ...(order.orderType === "delivery" ? { deliveryAddress: address.trim(), deliveryNotes: landmark.trim() } : {}),
