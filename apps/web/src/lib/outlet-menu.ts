@@ -35,10 +35,21 @@ export interface OutletMenuItem {
   foodType: FoodType;
   pricePaise: number;
   tax: AppliedTax;
+  /** Addresses of the photo, if the item has one. */
+  image?: { url: string; thumbUrl: string } | null;
   variants: { id: string; name: string; pricePaise: number; isDefault: boolean }[];
+  /** The add-on groups offered with the item, with only the choices on sale. */
+  modifierGroups?: OutletMenuGroup[];
   available: boolean;
   unavailableReason: "sold_out" | "not_served_now" | null;
   availableAgainAt: string | null;
+}
+export interface OutletMenuGroup {
+  id: string;
+  name: string;
+  minSelect: number;
+  maxSelect: number;
+  options: { id: string; name: string; pricePaise: number; foodType: FoodType | null }[];
 }
 export interface OutletMenu {
   outletId: string;
@@ -63,7 +74,8 @@ export const copyChannelMenu = (outletId: string, from: Channel | null, to: Chan
 export const setChannelPrices = (itemId: string, outletId: string, prices: { variantId: string | null; channel: Channel; pricePaise: number | null }[]) =>
   api<unknown>(`/menu/items/${itemId}/prices/${outletId}`, { method: "PUT", body: { prices } });
 
-export const getOutletMenu = (outletId: string, signal?: AbortSignal) => api<OutletMenu>(`/outlets/${outletId}/menu`, { signal });
+export const getOutletMenu = (outletId: string, signal?: AbortSignal, channel: Channel | null = null) =>
+  api<OutletMenu>(`/outlets/${outletId}/menu`, { signal, query: channelQuery(channel) });
 
 export const setItemAvailability = (outletId: string, itemId: string, available: boolean, untilEndOfDay = false) =>
   api<{ itemId: string; available: boolean; until: string | null }>(`/outlets/${outletId}/availability/${itemId}`, {

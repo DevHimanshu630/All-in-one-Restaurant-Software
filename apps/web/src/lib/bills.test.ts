@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+import { billTitle, discountText, discountValueText, lineChoices, needsChoices, parseDiscountValue, priceLabel, rateText, searchItems, unitsOn } from "./bills";
+
+describe("discount values", () => {
+  it("reads a percentage in hundredths of a percent", () => {
+    expect(parseDiscountValue("percent", "10")).toBe(1000);
+    expect(parseDiscountValue("percent", " 12.5% ")).toBe(1250);
+    expect(parseDiscountValue("percent", "100")).toBe(10000);
+    expect(parseDiscountValue("percent", "100.01")).toBeUndefined();
+  });
+  it("reads an amount in paise", () => {
+    expect(parseDiscountValue("amount", "₹49.50")).toBe(4950);
+    expect(parseDiscountValue("amount", "1,250")).toBe(125000);
+  });
+  it("refuses what is not a usable number", () => {
+    for (const text of ["", "0", "0.00", "-5", "abc", "1.234", "1e3"]) expect(parseDiscountValue("amount", text)).toBeUndefined();
+  });
+  it("writes a stored value back as text", () => {
+    expect(discountValueText(1000)).toBe("10");
+    expect(discountValueText(1250)).toBe("12.5");
+    expect(discountValueText(4955)).toBe("49.55");
+    expect(discountText({ type: "percent", value: 750 })).toBe("7.5% off");
+    expect(discountText({ type: "amount", value: 5000 })).toBe("₹50 off");
+    expect(rateText(250)).toBe("2.5%");
+  });
+});
+
+describe("bill words", () => {
+  it("names a bill by its table, then its customer, then its order type", () => {
+    expect(billTitle({ orderType: "dine_in", tableLabel: "4", customerName: "Meera" })).toBe("Table 4");
+    expect(billTitle({ orderType: "dine_in", tableLabel: "Garden 2", customerName: null })).toBe("Garden 2");
+    expect(billTitle({ orderType: "takeaway", tableLabel: null, customerName: "Meera" })).toBe("Meera");
+    expect(billTitle({ orderType: "takeaway", tableLabel: null, customerName: null })).toBe("Takeaway");
+  });
+  it("puts the size and add-ons of a line on one row", () => {
+    const naan = { groupName: "Bread", name: "Naan", pricePaise: 3000 };
+    const cheese = { groupName: "Extras", name: "Extra cheese", pricePaise: 4000 };
+    expect(lineChoices({ variantName: "Full", modifiers: [naan, cheese] })).toBe("Full · Naan, Extra cheese");
+    expect(lineChoices({ variantName: null, modifiers: [naan] })).toBe("Naan");
+    expect(lineChoices({ variantName: null, modifiers: [] })).toBe("");
+  });
+  it("counts units without voided lines", () => {
+    expect(unitsOn({ lines: [{ status: "active", quantity: 2 }, { status: "void", quantity: 5 }, { status: "active", quantity: 1 }] as never })).toBe(3);
+  });
+});
+
+describe("menu on the billing screen", () => {
+  const group = (options: number) => ({ id: "g", name: "Bread", minSelect: 0, maxSelect: 1, options: Array.from({ length: options }, (_, i) => ({ id: String(i), name: "x", pricePaise: 0, foodType: null })) });
+  it("asks only when there is something to choose", () => {
+    expect(needsChoices({ variants: [], modifierGroups: [] })).toBe(false);
+    expect(needsChoices({ variants: [], modifierGroups: [group(0)] })).toBe(false);
+    expect(needsChoices({ variants: [], modifierGroups: [group(2)] })).toBe(true);
+    expect(needsChoices({ variants: [{ id: "v", name: "Half", pricePaise: 1, isDefault: true }] })).toBe(true);
+  });
+  it("shows the lowest price of an item with sizes", () => {
+    expect(priceLabel({ pricePaise: 24900, variants: [] })).toBe("₹249");
+    expect(priceLabel({ pricePaise: 24900, variants: [{ id: "a", name: "Full", pricePaise: 24900, isDefault: true }, { id: "b", name: "Half", pricePaise: 14950, isDefault: false }] })).toBe("from ₹149.50");
+  });
+  it("finds items by short code first, then by name", () => {
+    const items = [
+      { name: "Paneer tikka", code: "PT" },
+      { name: "Tea", code: "T1" },
+      { name: "Butter naan", code: "TE" },
+      { name: "Iced tea", code: null },
+    ];
+    expect(searchItems(items, " te ").map((i) => i.name)).toEqual(["Butter naan", "Tea", "Iced tea"]);
+    expect(searchItems(items, "t").map((i) => i.name)).toEqual(["Tea", "Butter naan", "Paneer tikka", "Iced tea"]);
+    expect(searchItems(items, "")).toBe(items);
+    expect(searchItems(items, "zzz")).toEqual([]);
+  });
+});

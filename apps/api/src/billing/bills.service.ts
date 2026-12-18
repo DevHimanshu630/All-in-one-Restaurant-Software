@@ -1,0 +1,993 @@
+import { Injectable } from '@nestjs/common';
+import type { Selectable, Transaction } from 'kysely';
+import type { AuthContext } from '../auth/auth.types.js';
+import { permissionsFor } from '../auth/permissions.js';
+import { ApiException } from '../common/api-error.js';
+import { TenantDbService } from '../database/tenant-db.service.js';
+import type {
+  BillLinesTable,
+  BillsTable,
+  Database,
+  OrderChannel,
+} from '../database/types.js';
+import { RequestContext } from '../logging/request-context.js';
+import { OutletMenuService } from '../menu/outlet-menu.service.js';
+import { OutletAccessService } from '../outlets/outlet-access.service.js';
+import { OutletSettingsService } from '../outlets/outlet-settings.service.js';
+import {
+  type BillAmounts,
+  calculateBill,
+  type Discount,
+  discountShareBps,
+} from './bill-calc.js';
+import type {
+  AddLineInput,
+  Bill,
+  BillSummary,
+  BillingSetup,
+  CreateBillInput,
+  DiscountInput,
+  UpdateBillInput,
+  UpdateLineInput,
+} from './bills.schemas.js';
+
+type Trx = Transaction<Database>;
+type BillRow = Selectable<BillsTable>;
+type LineRow = Selectable<BillLinesTable>;
+
+/** The most a cashier may discount a bill by, in basis points. More needs `billing.manage`. */
+export const CASHIER_DISCOUNT_LIMIT_BPS = 1000;
+/** The order types a service charge is added to. */
+const SERVICE_CHARGE_ORDER_TYPES: OrderChannel[] = ['dine_in'];
+const ORDER_TYPE_WORDS: Record<OrderChannel, string> = {
+  dine_in: 'dine-in',
+  takeaway: 'takeaway',
+  delivery: 'delivery',
+};
+
+const notFound = () => new ApiException(404, 'NOT_FOUND', 'Bill not found.');
+const fieldError = (field: string, message: string) =>
+  new ApiException(400, 'VALIDATION_FAILED', 'Request validation failed', [
+    { field, message },
+  ]);
+const forbidden = (message: string) =>
+  new ApiException(403, 'FORBIDDEN', message);
+
+/** How an outlet works out a bill right now. */
+interface BillConfig {
+  pricesIncludeTax: boolean;
+  chargeTax: boolean;
+  roundToRupee: boolean;
+  /** The outlet's service charge, in basis points; 0 for none. */
+  serviceChargeBps: number;
+  orderTypes: OrderChannel[];
+}
+
+interface ModifierSnapshot {
+  groupId: string;
+  groupName: string;
+  optionId: string;
+  name: string;
+  pricePaise: number;
+}
+
+const toDiscount = (
+  type: string | null,
+  value: number | null,
+): Discount | null =>
+  type && value ? { type: type as Discount['type'], value } : null;
+
+/**
+ * Bills while they are being made. A draft can be changed freely; once it is
+ * finalised it becomes an invoice and nothing on it changes again.
+ */
+@Injectable()
+export class BillsService {
+  constructor(
+    private readonly tenantDb: TenantDbService,
+    private readonly outletAccess: OutletAccessService,
+    private readonly outletSettings: OutletSettingsService,
+    private readonly outletMenu: OutletMenuService,
+  ) {}
+
+  async create(
+    actor: AuthContext,
+    outletId: string,
+    input: CreateBillInput,
+  ): Promise<Bill> {
+    await this.outletAccess.assert(actor, outletId);
+    const config = await this.config(outletId);
+    this.assertOrderType(config, input.orderType);
+    const id = await this.tenantDb.run(async (trx) => {
+      const outlet = await trx
+        .selectFrom('outlets')
+        .select('status')
+        .where('id', '=', outletId)
+        .executeTakeFirstOrThrow();
+      if (outlet.status !== 'active') {
+        throw new ApiException(
+          409,
+          'OUTLET_INACTIVE',
+          'This outlet is deactivated, so no new bills can be made here.',
+        );
+      }
+      const row = await trx
+        .insertInto('bills')
+        .values({
+          tenant_id: actor.tenantId,
+          outlet_id: outletId,
+          order_type: input.orderType,
+          table_label: input.tableLabel ?? null,
+          created_by: actor.userId,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await this.recalculate(trx, row.id, config);
+      return row.id;
+    });
+    return this.get(actor, id);
+  }
+
+  /** What the billing screen needs to know about an outlet before a bill exists. */
+  async setup(actor: AuthContext, outletId: string): Promise<BillingSetup> {
+    await this.outletAccess.assert(actor, outletId);
+    const config = await this.config(outletId);
+    return {
+      orderTypes: config.orderTypes,
+      serviceChargeBps: config.serviceChargeBps,
+      serviceChargeOrderTypes: SERVICE_CHARGE_ORDER_TYPES,
+      pricesIncludeTax: config.pricesIncludeTax,
+      chargeTax: config.chargeTax,
+      discountLimitBps: this.mayManage(actor)
+        ? null
+        : CASHIER_DISCOUNT_LIMIT_BPS,
+    };
+  }
+
+  /** Bills still being made or waiting for payment, oldest first. */
+  async listOpen(actor: AuthContext, outletId: string): Promise<BillSummary[]> {
+    await this.outletAccess.assert(actor, outletId);
+    return this.tenantDb.run(async (trx) => {
+      const rows = await trx
+        .selectFrom('bills')
+        .innerJoin('users', 'users.id', 'bills.created_by')
+        .selectAll('bills')
+        .select('users.name as created_by_name')
+        .where('bills.outlet_id', '=', outletId)
+        .where('bills.status', 'in', ['draft', 'finalised', 'partially_paid'])
+        .orderBy('bills.created_at')
+        .limit(200)
+        .execute();
+      if (rows.length === 0) return [];
+      const counts = await trx
+        .selectFrom('bill_lines')
+        .select('bill_id')
+        .select((eb) => eb.fn.sum<string>('quantity').as('units'))
+        .where(
+          'bill_id',
+          'in',
+          rows.map((r) => r.id),
+        )
+        .where('status', '=', 'active')
+        .groupBy('bill_id')
+        .execute();
+      const units = new Map(counts.map((c) => [c.bill_id, Number(c.units)]));
+      return rows.map((row) => ({
+        id: row.id,
+        status: row.status,
+        orderType: row.order_type,
+        tableLabel: row.table_label,
+        customerName: row.customer_name,
+        invoiceNumber: row.invoice_number,
+        itemCount: units.get(row.id) ?? 0,
+        totalPaise: row.total_paise,
+        duePaise: row.total_paise - row.paid_paise,
+        createdAt: row.created_at.toISOString(),
+        createdByName: row.created_by_name,
+      }));
+    });
+  }
+
+  async get(actor: AuthContext, billId: string): Promise<Bill> {
+    return this.tenantDb.run(async (trx) => {
+      const bill = await this.find(trx, actor, billId);
+      return this.toBill(trx, bill);
+    });
+  }
+
+  async update(
+    actor: AuthContext,
+    billId: string,
+    input: UpdateBillInput,
+  ): Promise<Bill> {
+    return this.change(actor, billId, async (trx, bill, config) => {
+      if (input.orderType && input.orderType !== bill.order_type) {
+        this.assertOrderType(config, input.orderType);
+        // Each order type has its own menu and prices, so the items must be chosen again.
+        const line = await trx
+          .selectFrom('bill_lines')
+          .select('id')
+          .where('bill_id', '=', billId)
+          .limit(1)
+          .executeTakeFirst();
+        if (line) {
+          throw new ApiException(
+            409,
+            'BILL_HAS_ITEMS',
+            'Take the items off first: each order type has its own menu and prices.',
+          );
+        }
+      }
+      await trx
+        .updateTable('bills')
+        .set({
+          order_type: input.orderType,
+          table_label: input.tableLabel,
+          customer_name: input.customerName,
+          customer_phone: input.customerPhone,
+          customer_gstin: input.customerGstin,
+          notes: input.notes,
+        })
+        .where('id', '=', billId)
+        .execute();
+    });
+  }
+
+  /**
+   * Adds an item. Its name, price and GST are copied from the outlet's menu
+   * at this moment, so a later menu change never alters the bill.
+   */
+  async addLine(
+    actor: AuthContext,
+    billId: string,
+    input: AddLineInput,
+  ): Promise<Bill> {
+    // The menu is read first: it decides what may be sold and at what price.
+    const header = await this.tenantDb.run((trx) =>
+      this.find(trx, actor, billId),
+    );
+    const menu = await this.outletMenu.outletMenu(
+      actor,
+      header.outlet_id,
+      header.order_type,
+    );
+    const item = menu.categories
+      .flatMap((c) => c.items)
+      .find((i) => i.id === input.itemId);
+    if (!item) {
+      throw fieldError(
+        'itemId',
+        `This item is not on the ${ORDER_TYPE_WORDS[header.order_type]} menu of this outlet.`,
+      );
+    }
+    if (!item.available) {
+      throw new ApiException(
+        409,
+        'ITEM_UNAVAILABLE',
+        item.unavailableReason === 'sold_out'
+          ? `${item.name} is sold out.`
+          : `${item.name} is not served at this hour.`,
+      );
+    }
+
+    let basePrice = item.pricePaise;
+    let variant: (typeof item.variants)[number] | undefined;
+    if (item.variants.length > 0) {
+      variant = item.variants.find((v) => v.id === input.variantId);
+      if (!variant)
+        throw fieldError('variantId', `Choose a size for ${item.name}.`);
+      basePrice = variant.pricePaise;
+    } else if (input.variantId) {
+      throw fieldError('variantId', `${item.name} does not come in sizes.`);
+    }
+
+    const chosen = new Map(
+      (input.modifiers ?? []).map((m) => [
+        m.groupId,
+        [...new Set(m.optionIds)],
+      ]),
+    );
+    for (const groupId of chosen.keys()) {
+      if (!item.modifierGroups.some((g) => g.id === groupId)) {
+        throw fieldError(
+          'modifiers',
+          'One of these add-ons is not offered with this item.',
+        );
+      }
+    }
+    const modifiers: ModifierSnapshot[] = [];
+    for (const group of item.modifierGroups) {
+      const optionIds = chosen.get(group.id) ?? [];
+      const options = optionIds.map((optionId) =>
+        group.options.find((o) => o.id === optionId),
+      );
+      if (options.some((o) => !o)) {
+        throw fieldError(
+          'modifiers',
+          `One of the choices for ${group.name} is not on sale.`,
+        );
+      }
+      if (optionIds.length < group.minSelect) {
+        throw fieldError(
+          'modifiers',
+          group.minSelect === 1
+            ? `Choose ${group.name}.`
+            : `Choose at least ${group.minSelect} for ${group.name}.`,
+        );
+      }
+      if (optionIds.length > group.maxSelect) {
+        throw fieldError(
+          'modifiers',
+          `Choose at most ${group.maxSelect} for ${group.name}.`,
+        );
+      }
+      // Kept in the order the outlet lists them, whatever order they were ticked in.
+      for (const option of group.options) {
+        if (optionIds.includes(option.id)) {
+          modifiers.push({
+            groupId: group.id,
+            groupName: group.name,
+            optionId: option.id,
+            name: option.name,
+            pricePaise: option.pricePaise,
+          });
+        }
+      }
+    }
+    const unitPrice =
+      basePrice + modifiers.reduce((sum, m) => sum + m.pricePaise, 0);
+    const mergeKey = [
+      item.id,
+      variant?.id ?? '',
+      modifiers.map((m) => m.optionId).join(','),
+    ].join('|');
+    const quantity = input.quantity ?? 1;
+
+    return this.change(actor, billId, async (trx) => {
+      // The same thing ordered again adds to the quantity, unless that line
+      // has its own discount or has already gone to the kitchen.
+      const same = await trx
+        .selectFrom('bill_lines')
+        .select(['id', 'quantity'])
+        .where('bill_id', '=', billId)
+        .where('merge_key', '=', mergeKey)
+        .where('unit_price_paise', '=', unitPrice)
+        .where('status', '=', 'active')
+        .where('discount_type', 'is', null)
+        .where('kot_sent_at', 'is', null)
+        .executeTakeFirst();
+      if (same) {
+        if (same.quantity + quantity > 999) {
+          throw fieldError('quantity', 'Enter 999 or less.');
+        }
+        await trx
+          .updateTable('bill_lines')
+          .set({ quantity: same.quantity + quantity })
+          .where('id', '=', same.id)
+          .execute();
+        return;
+      }
+      const last = await trx
+        .selectFrom('bill_lines')
+        .select((eb) => eb.fn.max('position').as('max'))
+        .where('bill_id', '=', billId)
+        .executeTakeFirst();
+      await trx
+        .insertInto('bill_lines')
+        .values({
+          tenant_id: actor.tenantId,
+          bill_id: billId,
+          item_id: item.id,
+          variant_id: variant?.id ?? null,
+          name: item.name,
+          variant_name: variant?.name ?? null,
+          code: item.code,
+          food_type: item.foodType,
+          hsn_code: item.hsnCode,
+          tax_rate_bps: item.tax.rateBps,
+          tax_name: item.tax.name,
+          modifiers: JSON.stringify(modifiers),
+          merge_key: mergeKey,
+          unit_price_paise: unitPrice,
+          quantity,
+          position: (last?.max ?? 0) + 1,
+        })
+        .execute();
+    });
+  }
+
+  async updateLine(
+    actor: AuthContext,
+    billId: string,
+    lineId: string,
+    input: UpdateLineInput,
+  ): Promise<Bill> {
+    return this.change(actor, billId, async (trx, bill) => {
+      const line = await this.line(trx, billId, lineId);
+      if (line.status === 'void') {
+        throw new ApiException(409, 'LINE_VOID', 'This item was voided.');
+      }
+      if (input.quantity !== undefined && input.quantity !== line.quantity) {
+        if (line.kot_sent_at && input.quantity < line.quantity) {
+          // The kitchen may already have made it: taking some off is a void.
+          this.assertMayManage(
+            actor,
+            'Only a manager or owner can reduce an item that was sent to the kitchen.',
+          );
+          if (!input.reason) throw fieldError('reason', 'Enter a reason.');
+          await this.audit(trx, actor, 'bill.line_quantity_reduced', {
+            billId,
+            outletId: bill.outlet_id,
+            item: line.name,
+            from: line.quantity,
+            to: input.quantity,
+            reason: input.reason,
+          });
+        }
+        await trx
+          .updateTable('bill_lines')
+          .set({ quantity: input.quantity })
+          .where('id', '=', lineId)
+          .execute();
+      }
+      if (input.discount !== undefined) {
+        const quantity = input.quantity ?? line.quantity;
+        await this.setLineDiscount(
+          trx,
+          actor,
+          bill,
+          line,
+          quantity,
+          input.discount,
+        );
+      }
+    });
+  }
+
+  /** Takes a line off. One the kitchen has seen is kept as a void, with a reason. */
+  async removeLine(
+    actor: AuthContext,
+    billId: string,
+    lineId: string,
+    reason: string | undefined,
+  ): Promise<Bill> {
+    return this.change(actor, billId, async (trx, bill) => {
+      const line = await this.line(trx, billId, lineId);
+      if (line.status === 'void') return;
+      if (!line.kot_sent_at) {
+        await trx.deleteFrom('bill_lines').where('id', '=', lineId).execute();
+        return;
+      }
+      this.assertMayManage(
+        actor,
+        'Only a manager or owner can void an item that was sent to the kitchen.',
+      );
+      if (!reason) throw fieldError('reason', 'Enter a reason.');
+      await trx
+        .updateTable('bill_lines')
+        .set({
+          status: 'void',
+          void_reason: reason,
+          voided_by: actor.userId,
+          voided_at: new Date(),
+        })
+        .where('id', '=', lineId)
+        .execute();
+      await this.audit(trx, actor, 'bill.line_voided', {
+        billId,
+        outletId: bill.outlet_id,
+        item: line.name,
+        quantity: line.quantity,
+        reason,
+      });
+    });
+  }
+
+  async setDiscount(
+    actor: AuthContext,
+    billId: string,
+    discount: DiscountInput | null,
+  ): Promise<Bill> {
+    return this.change(actor, billId, async (trx, bill) => {
+      const had = toDiscount(bill.discount_type, bill.discount_value);
+      if (!discount) {
+        if (!had) return;
+        await trx
+          .updateTable('bills')
+          .set({
+            discount_type: null,
+            discount_value: null,
+            discount_reason: null,
+            discount_by: null,
+          })
+          .where('id', '=', billId)
+          .execute();
+        await this.audit(trx, actor, 'bill.discount_removed', {
+          billId,
+          outletId: bill.outlet_id,
+          was: had,
+        });
+        return;
+      }
+      await trx
+        .updateTable('bills')
+        .set({
+          discount_type: discount.type,
+          discount_value: discount.value,
+          discount_reason: discount.reason,
+          discount_by: actor.userId,
+        })
+        .where('id', '=', billId)
+        .execute();
+      await this.audit(trx, actor, 'bill.discount_applied', {
+        billId,
+        outletId: bill.outlet_id,
+        type: discount.type,
+        value: discount.value,
+        reason: discount.reason,
+      });
+    });
+  }
+
+  /** Takes the service charge off a bill, or puts it back. A guest may ask for it to be removed. */
+  async setServiceCharge(
+    actor: AuthContext,
+    billId: string,
+    apply: boolean,
+    reason: string | undefined,
+  ): Promise<Bill> {
+    return this.change(actor, billId, async (trx, bill) => {
+      if (apply === !bill.service_charge_removed) return;
+      if (!apply && !reason) throw fieldError('reason', 'Enter a reason.');
+      await trx
+        .updateTable('bills')
+        .set({
+          service_charge_removed: !apply,
+          service_charge_removed_reason: apply ? null : reason,
+        })
+        .where('id', '=', billId)
+        .execute();
+      await this.audit(
+        trx,
+        actor,
+        apply ? 'bill.service_charge_restored' : 'bill.service_charge_removed',
+        { billId, outletId: bill.outlet_id, reason: reason ?? null },
+      );
+    });
+  }
+
+  /** Cancels a bill that is still a draft. It is kept, with the reason. */
+  async cancelDraft(
+    actor: AuthContext,
+    billId: string,
+    reason: string,
+  ): Promise<Bill> {
+    return this.change(actor, billId, async (trx, bill) => {
+      await trx
+        .updateTable('bills')
+        .set({
+          status: 'cancelled',
+          cancelled_at: new Date(),
+          cancelled_by: actor.userId,
+          cancel_reason: reason,
+        })
+        .where('id', '=', billId)
+        .execute();
+      await this.audit(trx, actor, 'bill.cancelled', {
+        billId,
+        outletId: bill.outlet_id,
+        totalPaise: bill.total_paise,
+        reason,
+      });
+    });
+  }
+
+  // --- Helpers ---------------------------------------------------------------
+
+  /**
+   * Runs a change on a draft bill: checks the person may work at its outlet,
+   * locks the bill so two tills cannot change it at once, applies the change,
+   * works the amounts out again and checks the discount limit.
+   */
+  private async change(
+    actor: AuthContext,
+    billId: string,
+    work: (trx: Trx, bill: BillRow, config: BillConfig) => Promise<void>,
+  ): Promise<Bill> {
+    const header = await this.tenantDb.run((trx) =>
+      this.find(trx, actor, billId),
+    );
+    const config = await this.config(header.outlet_id);
+    return this.tenantDb.run(async (trx) => {
+      const bill = await trx
+        .selectFrom('bills')
+        .selectAll()
+        .where('id', '=', billId)
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      if (bill.status !== 'draft') {
+        throw new ApiException(
+          409,
+          'BILL_NOT_EDITABLE',
+          bill.status === 'cancelled'
+            ? 'This bill was cancelled and cannot be changed.'
+            : 'This bill has been issued and cannot be changed. Use a refund or a cancellation.',
+        );
+      }
+      await work(trx, bill, config);
+      const amounts = await this.recalculate(trx, billId, config);
+      if (
+        discountShareBps(amounts) > CASHIER_DISCOUNT_LIMIT_BPS &&
+        !this.mayManage(actor)
+      ) {
+        throw forbidden(
+          `A discount above ${CASHIER_DISCOUNT_LIMIT_BPS / 100}% of the bill needs a manager or owner.`,
+        );
+      }
+      const fresh = await trx
+        .selectFrom('bills')
+        .selectAll()
+        .where('id', '=', billId)
+        .executeTakeFirstOrThrow();
+      return this.toBill(trx, fresh);
+    });
+  }
+
+  private async setLineDiscount(
+    trx: Trx,
+    actor: AuthContext,
+    bill: BillRow,
+    line: LineRow,
+    quantity: number,
+    discount: DiscountInput | null,
+  ): Promise<void> {
+    const had = toDiscount(line.discount_type, line.discount_value);
+    if (!discount) {
+      if (!had) return;
+      await trx
+        .updateTable('bill_lines')
+        .set({
+          discount_type: null,
+          discount_value: null,
+          discount_reason: null,
+          discount_by: null,
+        })
+        .where('id', '=', line.id)
+        .execute();
+      await this.audit(trx, actor, 'bill.line_discount_removed', {
+        billId: bill.id,
+        outletId: bill.outlet_id,
+        item: line.name,
+        was: had,
+      });
+      return;
+    }
+    if (
+      discount.type === 'amount' &&
+      discount.value > line.unit_price_paise * quantity
+    ) {
+      throw fieldError(
+        'discount.value',
+        'The discount cannot be more than the item amount.',
+      );
+    }
+    await trx
+      .updateTable('bill_lines')
+      .set({
+        discount_type: discount.type,
+        discount_value: discount.value,
+        discount_reason: discount.reason,
+        discount_by: actor.userId,
+      })
+      .where('id', '=', line.id)
+      .execute();
+    await this.audit(trx, actor, 'bill.line_discount_applied', {
+      billId: bill.id,
+      outletId: bill.outlet_id,
+      item: line.name,
+      type: discount.type,
+      value: discount.value,
+      reason: discount.reason,
+    });
+  }
+
+  /** Works out every amount on a draft bill and stores it on the bill and its lines. */
+  private async recalculate(
+    trx: Trx,
+    billId: string,
+    config: BillConfig,
+  ): Promise<BillAmounts> {
+    const bill = await trx
+      .selectFrom('bills')
+      .selectAll()
+      .where('id', '=', billId)
+      .executeTakeFirstOrThrow();
+    const lines = await trx
+      .selectFrom('bill_lines')
+      .selectAll()
+      .where('bill_id', '=', billId)
+      .orderBy('position')
+      .execute();
+    const billDiscount = toDiscount(bill.discount_type, bill.discount_value);
+    const rate = SERVICE_CHARGE_ORDER_TYPES.includes(bill.order_type)
+      ? config.serviceChargeBps
+      : 0;
+    const amounts = calculateBill({
+      lines: lines.map((line) => ({
+        id: line.id,
+        unitPricePaise: line.unit_price_paise,
+        quantity: line.quantity,
+        taxRateBps: line.tax_rate_bps,
+        discount: toDiscount(line.discount_type, line.discount_value),
+        void: line.status === 'void',
+      })),
+      billDiscount,
+      serviceChargeBps: bill.service_charge_removed ? 0 : rate,
+      pricesIncludeTax: config.pricesIncludeTax,
+      chargeTax: config.chargeTax,
+      roundToRupee: config.roundToRupee,
+    });
+    if (
+      billDiscount?.type === 'amount' &&
+      billDiscount.value > amounts.grossPaise - amounts.itemDiscountPaise
+    ) {
+      throw fieldError(
+        'value',
+        'The discount cannot be more than the bill amount.',
+      );
+    }
+    for (const line of amounts.lines) {
+      await trx
+        .updateTable('bill_lines')
+        .set({
+          gross_paise: line.grossPaise,
+          item_discount_paise: line.itemDiscountPaise,
+          bill_discount_paise: line.billDiscountPaise,
+          service_charge_paise: line.serviceChargePaise,
+          taxable_paise: line.taxablePaise,
+          cgst_paise: line.cgstPaise,
+          sgst_paise: line.sgstPaise,
+          total_paise: line.totalPaise,
+        })
+        .where('id', '=', line.id)
+        .execute();
+    }
+    await trx
+      .updateTable('bills')
+      .set({
+        service_charge_bps: rate,
+        prices_include_tax: config.pricesIncludeTax,
+        charge_tax: config.chargeTax,
+        round_to_rupee: config.roundToRupee,
+        gross_paise: amounts.grossPaise,
+        item_discount_paise: amounts.itemDiscountPaise,
+        bill_discount_paise: amounts.billDiscountPaise,
+        service_charge_paise: amounts.serviceChargePaise,
+        taxable_paise: amounts.taxablePaise,
+        cgst_paise: amounts.cgstPaise,
+        sgst_paise: amounts.sgstPaise,
+        round_off_paise: amounts.roundOffPaise,
+        total_paise: amounts.totalPaise,
+      })
+      .where('id', '=', billId)
+      .execute();
+    return amounts;
+  }
+
+  private async config(outletId: string): Promise<BillConfig> {
+    const { settings } = await this.outletSettings.getSettings(outletId);
+    return this.tenantDb.run(async (trx) => {
+      const tenant = await trx
+        .selectFrom('tenants')
+        .select('prices_include_tax')
+        .executeTakeFirstOrThrow();
+      const outlet = await trx
+        .selectFrom('outlets')
+        .select('gst_type')
+        .where('id', '=', outletId)
+        .executeTakeFirstOrThrow();
+      return {
+        pricesIncludeTax: tenant.prices_include_tax,
+        // Only a regular GST taxpayer charges GST to guests.
+        chargeTax: outlet.gst_type === 'regular',
+        roundToRupee: settings.rounding === 'nearest_rupee',
+        serviceChargeBps: Math.round(settings.serviceChargePercent * 100),
+        orderTypes: settings.orderTypes,
+      };
+    });
+  }
+
+  private assertOrderType(config: BillConfig, orderType: OrderChannel): void {
+    if (!config.orderTypes.includes(orderType)) {
+      throw fieldError(
+        'orderType',
+        `This outlet does not take ${ORDER_TYPE_WORDS[orderType]} orders.`,
+      );
+    }
+  }
+
+  private mayManage(actor: AuthContext): boolean {
+    return permissionsFor(actor.role).includes('billing.manage');
+  }
+
+  private assertMayManage(actor: AuthContext, message: string): void {
+    if (!this.mayManage(actor)) throw forbidden(message);
+  }
+
+  /** A bill the person may work with: in their restaurant and at an outlet they are assigned to. */
+  private async find(
+    trx: Trx,
+    actor: AuthContext,
+    billId: string,
+  ): Promise<BillRow> {
+    const bill = await trx
+      .selectFrom('bills')
+      .selectAll()
+      .where('id', '=', billId)
+      .executeTakeFirst();
+    if (!bill) throw notFound();
+    await this.outletAccess.assertIn(trx, actor, bill.outlet_id);
+    return bill;
+  }
+
+  private async line(
+    trx: Trx,
+    billId: string,
+    lineId: string,
+  ): Promise<LineRow> {
+    const line = await trx
+      .selectFrom('bill_lines')
+      .selectAll()
+      .where('id', '=', lineId)
+      .where('bill_id', '=', billId)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!line) {
+      throw new ApiException(404, 'NOT_FOUND', 'This item is not on the bill.');
+    }
+    return line;
+  }
+
+  async toBill(trx: Trx, bill: BillRow): Promise<Bill> {
+    const [lines, creator] = await Promise.all([
+      trx
+        .selectFrom('bill_lines')
+        .selectAll()
+        .where('bill_id', '=', bill.id)
+        .orderBy('position')
+        .execute(),
+      trx
+        .selectFrom('users')
+        .select('name')
+        .where('id', '=', bill.created_by)
+        .executeTakeFirst(),
+    ]);
+    const groups = new Map<
+      number,
+      {
+        rateBps: number;
+        taxablePaise: number;
+        cgstPaise: number;
+        sgstPaise: number;
+      }
+    >();
+    if (bill.charge_tax) {
+      for (const line of lines) {
+        if (line.status === 'void') continue;
+        const group = groups.get(line.tax_rate_bps) ?? {
+          rateBps: line.tax_rate_bps,
+          taxablePaise: 0,
+          cgstPaise: 0,
+          sgstPaise: 0,
+        };
+        group.taxablePaise += line.taxable_paise;
+        group.cgstPaise += line.cgst_paise;
+        group.sgstPaise += line.sgst_paise;
+        groups.set(line.tax_rate_bps, group);
+      }
+    }
+    return {
+      id: bill.id,
+      outletId: bill.outlet_id,
+      status: bill.status,
+      orderType: bill.order_type,
+      tableLabel: bill.table_label,
+      customerName: bill.customer_name,
+      customerPhone: bill.customer_phone,
+      customerGstin: bill.customer_gstin,
+      notes: bill.notes,
+      lines: lines.map((line) => ({
+        id: line.id,
+        itemId: line.item_id,
+        variantId: line.variant_id,
+        name: line.name,
+        variantName: line.variant_name,
+        code: line.code,
+        foodType: line.food_type,
+        modifiers: (line.modifiers as ModifierSnapshot[]).map((m) => ({
+          groupName: m.groupName,
+          name: m.name,
+          pricePaise: m.pricePaise,
+        })),
+        unitPricePaise: line.unit_price_paise,
+        quantity: line.quantity,
+        taxRateBps: line.tax_rate_bps,
+        discount:
+          line.discount_type && line.discount_value
+            ? {
+                type: line.discount_type,
+                value: line.discount_value,
+                reason: line.discount_reason,
+              }
+            : null,
+        status: line.status,
+        voidReason: line.void_reason,
+        sentToKitchen: line.kot_sent_at !== null,
+        grossPaise: line.gross_paise,
+        itemDiscountPaise: line.item_discount_paise,
+        totalPaise: line.total_paise,
+      })),
+      discount:
+        bill.discount_type && bill.discount_value
+          ? {
+              type: bill.discount_type,
+              value: bill.discount_value,
+              reason: bill.discount_reason,
+            }
+          : null,
+      serviceCharge: {
+        rateBps: bill.service_charge_bps,
+        removed: bill.service_charge_removed,
+        removedReason: bill.service_charge_removed_reason,
+      },
+      pricesIncludeTax: bill.prices_include_tax,
+      chargeTax: bill.charge_tax,
+      amounts: {
+        grossPaise: bill.gross_paise,
+        itemDiscountPaise: bill.item_discount_paise,
+        billDiscountPaise: bill.bill_discount_paise,
+        serviceChargePaise: bill.service_charge_paise,
+        taxablePaise: bill.taxable_paise,
+        cgstPaise: bill.cgst_paise,
+        sgstPaise: bill.sgst_paise,
+        roundOffPaise: bill.round_off_paise,
+        totalPaise: bill.total_paise,
+        paidPaise: bill.paid_paise,
+        duePaise: bill.total_paise - bill.paid_paise,
+      },
+      taxGroups: [...groups.values()].sort((a, b) => a.rateBps - b.rateBps),
+      invoiceNumber: bill.invoice_number,
+      createdAt: bill.created_at.toISOString(),
+      createdByName: creator?.name ?? '',
+    };
+  }
+
+  async audit(
+    trx: Trx,
+    actor: AuthContext,
+    action: string,
+    metadata: Record<string, unknown>,
+  ): Promise<void> {
+    const request = RequestContext.get();
+    // The outlet's name is kept with the entry, so it still reads well if the outlet is renamed.
+    const outlet =
+      typeof metadata.outletId === 'string'
+        ? await trx
+            .selectFrom('outlets')
+            .select('name')
+            .where('id', '=', metadata.outletId)
+            .executeTakeFirst()
+        : undefined;
+    await trx
+      .insertInto('audit_logs')
+      .values({
+        tenant_id: actor.tenantId,
+        user_id: actor.userId,
+        action,
+        ip: request?.ip ?? null,
+        user_agent: request?.userAgent ?? null,
+        metadata: JSON.stringify({ ...metadata, outletName: outlet?.name }),
+      })
+      .execute();
+  }
+}

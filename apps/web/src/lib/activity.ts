@@ -109,6 +109,14 @@ function changedFields(changes: unknown): string | undefined {
 
 const role = (value: unknown) => ROLE_LABELS[value as Role] ?? String(value ?? "");
 
+const atOutlet = (d: Record<string, unknown>) => (typeof d.outletName === "string" && d.outletName ? ` at ${d.outletName}` : "");
+const reasonOf = (d: Record<string, unknown>) => (typeof d.reason === "string" && d.reason ? `Reason: ${d.reason}` : undefined);
+/** "10% off" or "₹50.00 off", from a recorded discount. */
+const billDiscount = (d: Record<string, unknown>) => {
+  const value = Number(d.value) || 0;
+  return d.type === "percent" ? `${value / 100}% off` : `${formatInr(value)} off`;
+};
+
 /**
  * Turns a stored action such as `staff.role_changed` into words. `nameOf`
  * looks up a staff member's name from their id.
@@ -243,6 +251,24 @@ export function describeActivity(
       return { title: `Added GST rate ${String(d.name ?? "")}`.trim(), tone: "success" };
     case "menu.tax_rate_updated":
       return { title: `Changed GST rate ${String(d.name ?? "")}`.trim(), detail: changedFields(d.changes), tone: "warning" };
+    case "bill.line_discount_applied":
+      return { title: `Gave ${billDiscount(d)} on ${String(d.item ?? "an item")}${atOutlet(d)}`, detail: reasonOf(d), tone: "warning" };
+    case "bill.line_discount_removed":
+      return { title: `Removed the discount on ${String(d.item ?? "an item")}${atOutlet(d)}`, tone: "neutral" };
+    case "bill.discount_applied":
+      return { title: `Gave ${billDiscount(d)} on a bill${atOutlet(d)}`, detail: reasonOf(d), tone: "warning" };
+    case "bill.discount_removed":
+      return { title: `Removed the discount on a bill${atOutlet(d)}`, tone: "neutral" };
+    case "bill.service_charge_removed":
+      return { title: `Took the service charge off a bill${atOutlet(d)}`, detail: reasonOf(d), tone: "warning" };
+    case "bill.service_charge_restored":
+      return { title: `Put the service charge back on a bill${atOutlet(d)}`, tone: "neutral" };
+    case "bill.line_voided":
+      return { title: `Voided ${Number(d.quantity) || 1} × ${String(d.item ?? "an item")} sent to the kitchen${atOutlet(d)}`, detail: reasonOf(d), tone: "danger" };
+    case "bill.line_quantity_reduced":
+      return { title: `Reduced ${String(d.item ?? "an item")} sent to the kitchen from ${String(d.from ?? "")} to ${String(d.to ?? "")}${atOutlet(d)}`, detail: reasonOf(d), tone: "danger" };
+    case "bill.cancelled":
+      return { title: `Cancelled a bill${typeof d.totalPaise === "number" && d.totalPaise > 0 ? ` of ${formatInr(d.totalPaise)}` : ""}${atOutlet(d)}`, detail: reasonOf(d), tone: "danger" };
     case "restaurant.onboarding_completed":
       return { title: "Finished setting up the restaurant", tone: "success" };
     case "restaurant.outlet_defaults_updated":

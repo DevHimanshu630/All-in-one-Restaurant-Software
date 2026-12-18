@@ -290,6 +290,109 @@ export interface OutletItemUnavailableTable {
   created_at: Timestamp;
 }
 
+export type BillStatus =
+  'draft' | 'finalised' | 'partially_paid' | 'paid' | 'cancelled';
+export type BillDiscountType = 'percent' | 'amount';
+export type DocumentType = 'tax_invoice' | 'bill_of_supply' | 'bill';
+
+export interface BillsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  status: Generated<BillStatus>;
+  order_type: OrderChannel;
+  table_label: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  customer_gstin: string | null;
+  notes: string | null;
+  discount_type: BillDiscountType | null;
+  discount_value: number | null;
+  discount_reason: string | null;
+  discount_by: string | null;
+  service_charge_bps: Generated<number>;
+  service_charge_removed: Generated<boolean>;
+  service_charge_removed_reason: string | null;
+  prices_include_tax: Generated<boolean>;
+  charge_tax: Generated<boolean>;
+  round_to_rupee: Generated<boolean>;
+  gross_paise: Generated<number>;
+  item_discount_paise: Generated<number>;
+  bill_discount_paise: Generated<number>;
+  service_charge_paise: Generated<number>;
+  taxable_paise: Generated<number>;
+  cgst_paise: Generated<number>;
+  sgst_paise: Generated<number>;
+  round_off_paise: Generated<number>;
+  total_paise: Generated<number>;
+  paid_paise: Generated<number>;
+  refunded_paise: Generated<number>;
+  invoice_number: string | null;
+  invoice_fy: string | null;
+  invoice_seq: number | null;
+  document_type: DocumentType | null;
+  seller: ColumnType<unknown, string | null | undefined, string | null>;
+  business_date: ColumnType<
+    string | null,
+    string | null | undefined,
+    string | null
+  >;
+  finalised_at: NullableTimestamp;
+  finalised_by: string | null;
+  cancelled_at: NullableTimestamp;
+  cancelled_by: string | null;
+  cancel_reason: string | null;
+  created_by: string;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface BillLinesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  bill_id: string;
+  item_id: string;
+  variant_id: string | null;
+  name: string;
+  variant_name: string | null;
+  code: string | null;
+  food_type: FoodType;
+  hsn_code: string | null;
+  tax_rate_bps: number;
+  tax_name: string;
+  modifiers: Json;
+  merge_key: string;
+  unit_price_paise: number;
+  quantity: number;
+  discount_type: BillDiscountType | null;
+  discount_value: number | null;
+  discount_reason: string | null;
+  discount_by: string | null;
+  status: Generated<'active' | 'void'>;
+  void_reason: string | null;
+  voided_by: string | null;
+  voided_at: NullableTimestamp;
+  kot_sent_at: NullableTimestamp;
+  position: Generated<number>;
+  gross_paise: Generated<number>;
+  item_discount_paise: Generated<number>;
+  bill_discount_paise: Generated<number>;
+  service_charge_paise: Generated<number>;
+  taxable_paise: Generated<number>;
+  cgst_paise: Generated<number>;
+  sgst_paise: Generated<number>;
+  total_paise: Generated<number>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface InvoiceSequencesTable {
+  tenant_id: string;
+  outlet_id: string;
+  fy: string;
+  last_seq: Generated<number>;
+}
+
 /** Every table the API can query. Add a table here when a migration creates it. */
 export interface Database {
   tenants: TenantsTable;
@@ -310,4 +413,7 @@ export interface Database {
   menu_prices: MenuPricesTable;
   outlet_menu_off: OutletMenuOffTable;
   outlet_item_unavailable: OutletItemUnavailableTable;
+  bills: BillsTable;
+  bill_lines: BillLinesTable;
+  invoice_sequences: InvoiceSequencesTable;
 }

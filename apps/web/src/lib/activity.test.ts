@@ -51,6 +51,20 @@ describe("describeActivity", () => {
     });
   });
 
+  it("puts billing actions in words, with the outlet and the reason", () => {
+    const at = { outletName: "Andheri" };
+    expect(describeActivity(entry("bill.line_discount_applied", { ...at, item: "Masala Tea", type: "percent", value: 1250, reason: "Regular guest" }), nameOf)).toEqual({
+      title: "Gave 12.5% off on Masala Tea at Andheri",
+      detail: "Reason: Regular guest",
+      tone: "warning",
+    });
+    expect(describeActivity(entry("bill.discount_applied", { type: "amount", value: 5000, reason: "Offer" }), nameOf).title).toBe("Gave ₹50.00 off on a bill");
+    expect(describeActivity(entry("bill.service_charge_removed", { ...at, reason: "Guest asked" }), nameOf)).toMatchObject({ title: "Took the service charge off a bill at Andheri", detail: "Reason: Guest asked" });
+    expect(describeActivity(entry("bill.line_voided", { ...at, item: "Dal", quantity: 2, reason: "Guest left" }), nameOf)).toMatchObject({ title: "Voided 2 × Dal sent to the kitchen at Andheri", tone: "danger" });
+    expect(describeActivity(entry("bill.cancelled", { ...at, totalPaise: 6300, reason: "Wrong order" }), nameOf)).toEqual({ title: "Cancelled a bill of ₹63.00 at Andheri", detail: "Reason: Wrong order", tone: "danger" });
+    expect(describeActivity(entry("bill.cancelled", { totalPaise: 0, reason: "Empty bill" }), nameOf).title).toBe("Cancelled a bill");
+  });
+
   it("shows an action it does not know as it is stored", () => {
     expect(describeActivity(entry("billing.refunded"), nameOf).title).toBe("billing.refunded");
   });
