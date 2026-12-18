@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billTitle, cashSuggestions, paymentText, discountText, discountValueText, lineChoices, needsChoices, parseDiscountValue, priceLabel, rateText, searchItems, unitsOn } from "./bills";
+import { billState, billTitle, istDate, lineShare, cashSuggestions, paymentText, discountText, discountValueText, lineChoices, needsChoices, parseDiscountValue, priceLabel, rateText, searchItems, unitsOn } from "./bills";
 
 describe("discount values", () => {
   it("reads a percentage in hundredths of a percent", () => {
@@ -81,5 +81,29 @@ describe("payments", () => {
     expect(paymentText({ method: "cash", reference: null, cardLast4: null })).toBe("Cash");
     expect(paymentText({ method: "upi", reference: "434512345678", cardLast4: null })).toBe("UPI · 434512345678");
     expect(paymentText({ method: "card", reference: "A1B2C3", cardLast4: "4242" })).toBe("Card · A1B2C3 · ending 4242");
+  });
+});
+
+describe("history words", () => {
+  it("names how a bill stands", () => {
+    const state = (status: string, paidPaise = 0, refundedPaise = 0) => billState({ status: status as never, paidPaise, refundedPaise }).label;
+    expect(state("draft")).toBe("Open");
+    expect(state("finalised")).toBe("Unpaid");
+    expect(state("partially_paid", 500)).toBe("Part paid");
+    expect(state("paid", 1000)).toBe("Paid");
+    expect(state("paid", 1000, 400)).toBe("Part refunded");
+    expect(state("paid", 1000, 1000)).toBe("Refunded");
+    expect(state("cancelled", 1000, 1000)).toBe("Cancelled");
+  });
+  it("works out the share of a line for some of its units", () => {
+    expect(lineShare({ quantity: 4, totalPaise: 8400 }, 1)).toBe(2100);
+    expect(lineShare({ quantity: 3, totalPaise: 10000 }, 1)).toBe(3333);
+    expect(lineShare({ quantity: 3, totalPaise: 10000 }, 3)).toBe(10000);
+  });
+  it("gives the date in India", () => {
+    const lateEvening = new Date("2026-12-18T19:00:00Z"); // 00:30 on the 19th in India
+    expect(istDate(0, lateEvening)).toBe("2026-12-19");
+    expect(istDate(-1, lateEvening)).toBe("2026-12-18");
+    expect(istDate(-6, lateEvening)).toBe("2026-12-13");
   });
 });

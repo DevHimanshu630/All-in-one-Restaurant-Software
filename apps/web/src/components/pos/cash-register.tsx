@@ -337,14 +337,13 @@ function Register({ outletId, outletName, canSeeHistory }: { outletId: string; o
                 <Button onClick={() => setAsking("close")}>Close register</Button>
               </div>
             </div>
-            <dl className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <dl className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-3">
               <Tile label="Opening cash" value={session.openingPaise} />
               <Tile label="Cash sales" value={session.cashSalesPaise} sign="+" />
+              <Tile label="Cash refunds" value={session.cashRefundsPaise} sign="-" />
               <Tile label="Cash in" value={session.cashInPaise} sign="+" />
               <Tile label="Cash out" value={session.cashOutPaise} sign="-" />
-              <div className="col-span-2 lg:col-span-1">
-                <Tile label="Should be in the drawer" value={session.expectedPaise} strong />
-              </div>
+              <Tile label="Should be in the drawer" value={session.expectedPaise} strong />
             </dl>
           </section>
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { paginationQuery } from '../common/pagination.js';
 import { gstinSchema } from '../common/india.js';
 import { channelSchema } from '../menu/menu.schemas.js';
 
@@ -214,6 +215,63 @@ export const paymentOutSchema = z.object({
   createdByName: z.string(),
 });
 
+/**
+ * Money given back on a bill. Send an amount, or the items it is for (the
+ * amount is then worked out from them), or both.
+ */
+export const refundSchema = z
+  .object({
+    idempotencyKey: z.uuid({ error: 'Invalid refund key.' }),
+    /** How the money goes back. It must be a way the bill was paid. */
+    method: paymentMethod,
+    amountPaise: paise('the amount').optional(),
+    items: z
+      .array(
+        z.object({
+          lineId: id('line'),
+          quantity: z
+            .number({ error: 'Enter a quantity.' })
+            .int({ error: 'Enter a whole number.' })
+            .min(1, { error: 'Enter 1 or more.' }),
+        }),
+      )
+      .max(100)
+      .optional(),
+    reason,
+  })
+  .refine((r) => r.amountPaise !== undefined || (r.items?.length ?? 0) > 0, {
+    path: ['amountPaise'],
+    error: 'Enter the amount to refund, or choose the items.',
+  });
+export type RefundInput = z.infer<typeof refundSchema>;
+
+export const refundOutSchema = z.object({
+  id: z.uuid(),
+  method: paymentMethod,
+  amountPaise: z.number().int(),
+  reason: z.string(),
+  items: z.array(z.object({ name: z.string(), quantity: z.number().int() })),
+  createdAt: z.iso.datetime(),
+  createdByName: z.string(),
+});
+
+/** One thing that happened to a bill, for its timeline. */
+export const billEventSchema = z.object({
+  type: z.enum([
+    'created',
+    'issued',
+    'payment',
+    'refund',
+    'printed',
+    'cancelled',
+  ]),
+  at: z.iso.datetime(),
+  byName: z.string(),
+  /** Method and amount, the reason, "Duplicate copy"...; null when there is nothing to add. */
+  detail: z.string().nullable(),
+  amountPaise: z.number().int().nullable(),
+});
+
 /** The seller's details as printed on an issued bill. */
 export const sellerSchema = z.object({
   restaurantName: z.string(),
@@ -302,6 +360,7 @@ export const billSchema = z.object({
     paidPaise: z.number().int(),
     /** What is still to be paid. */
     duePaise: z.number().int(),
+    refundedPaise: z.number().int(),
   }),
   taxGroups: z.array(
     z.object({
@@ -320,7 +379,19 @@ export const billSchema = z.object({
   issuedAt: z.iso.datetime().nullable(),
   issuedByName: z.string().nullable(),
   payments: z.array(paymentOutSchema),
+  refunds: z.array(refundOutSchema),
+  /** What can still be refunded, by the way it was paid. */
+  refundable: z.object({
+    cash: z.number().int(),
+    card: z.number().int(),
+    upi: z.number().int(),
+  }),
+  /** How many times the bill was printed. Any print after the first is a duplicate. */
+  printCount: z.number().int(),
+  events: z.array(billEventSchema),
   cancelReason: z.string().nullable(),
+  cancelledAt: z.iso.datetime().nullable(),
+  cancelledByName: z.string().nullable(),
   createdAt: z.iso.datetime(),
   createdByName: z.string(),
 });
@@ -356,3 +427,54 @@ export const billingSetupSchema = z.object({
   paymentMethods: z.array(z.enum(['cash', 'card', 'upi'])),
 });
 export type BillingSetup = z.infer<typeof billingSetupSchema>;
+
+/** `status`: `unpaid` is issued with nothing paid; `refunded` is any bill with money given back. */
+export const HISTORY_STATUSES = [
+  'draft',
+  'unpaid',
+  'part_paid',
+  'paid',
+  'refunded',
+  'cancelled',
+] as const;
+const day = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, { error: 'Use a date as YYYY-MM-DD.' })
+  .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), {
+    error: 'This date does not exist.',
+  });
+
+export const billHistoryQuery = paginationQuery(['date'], {
+  field: 'date',
+  direction: 'desc',
+})
+  .extend({
+    /** Business days, both included. */
+    from: day.optional(),
+    to: day.optional(),
+    status: z.enum(HISTORY_STATUSES, { error: 'Unknown status.' }).optional(),
+    method: paymentMethod.optional(),
+    /** The person who issued the bill, or made it if it is not issued. */
+    cashierId: z.uuid({ error: 'Invalid person.' }).optional(),
+    /** Part of a bill number, a table or a customer name. */
+    q: z.string().trim().max(60).optional(),
+  })
+  .refine((query) => !query.from || !query.to || query.from <= query.to, {
+    path: ['to'],
+    error: 'The end date is before the start date.',
+  });
+export type BillHistoryQuery = z.infer<typeof billHistoryQuery>;
+
+export const billHistoryRowSchema = billSummarySchema.extend({
+  paidPaise: z.number().int(),
+  refundedPaise: z.number().int(),
+  /** When it was issued; for a draft, when it was started. */
+  at: z.iso.datetime(),
+  cashierName: z.string(),
+  /** The ways it was paid, in the order they were first used. */
+  methods: z.array(paymentMethod),
+  cancelReason: z.string().nullable(),
+});
+export type BillHistoryRow = z.infer<typeof billHistoryRowSchema>;
+
+export const cashierSchema = z.object({ id: z.uuid(), name: z.string() });

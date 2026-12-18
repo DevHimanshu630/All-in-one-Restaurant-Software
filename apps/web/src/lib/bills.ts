@@ -66,6 +66,7 @@ export interface Bill {
     totalPaise: number;
     paidPaise: number;
     duePaise: number;
+    refundedPaise: number;
   };
   taxGroups: { rateBps: number; taxablePaise: number; cgstPaise: number; sgstPaise: number }[];
   invoiceNumber: string | null;
@@ -75,7 +76,14 @@ export interface Bill {
   issuedAt: string | null;
   issuedByName: string | null;
   payments: Payment[];
+  refunds: Refund[];
+  /** What can still be refunded, by the way it was paid. */
+  refundable: Record<PaymentMethod, number>;
+  printCount: number;
+  events: BillEvent[];
   cancelReason: string | null;
+  cancelledAt: string | null;
+  cancelledByName: string | null;
   createdAt: string;
   createdByName: string;
 }
@@ -105,6 +113,53 @@ export interface Seller {
   header: string;
   footer: string;
 }
+export interface Refund {
+  id: string;
+  method: PaymentMethod;
+  amountPaise: number;
+  reason: string;
+  items: { name: string; quantity: number }[];
+  createdAt: string;
+  createdByName: string;
+}
+export interface BillEvent {
+  type: "created" | "issued" | "payment" | "refund" | "printed" | "cancelled";
+  at: string;
+  byName: string;
+  detail: string | null;
+  amountPaise: number | null;
+}
+export interface RefundInput {
+  idempotencyKey: string;
+  method: PaymentMethod;
+  amountPaise?: number;
+  items?: { lineId: string; quantity: number }[];
+  reason: string;
+}
+export interface BillHistoryRow extends BillSummary {
+  paidPaise: number;
+  refundedPaise: number;
+  at: string;
+  cashierName: string;
+  methods: PaymentMethod[];
+  cancelReason: string | null;
+}
+export type HistoryStatus = "draft" | "unpaid" | "part_paid" | "paid" | "refunded" | "cancelled";
+export interface HistoryFilters {
+  from?: string;
+  to?: string;
+  status?: HistoryStatus;
+  method?: PaymentMethod;
+  cashierId?: string;
+  q?: string;
+  page: number;
+  pageSize?: number;
+}
+export interface Page<T> {
+  data: T[];
+  meta: { page: number; pageSize: number; total: number; totalPages: number };
+}
+
 export interface PaymentInput {
   idempotencyKey: string;
   method: PaymentMethod;
@@ -167,6 +222,36 @@ export const cancelBill = (id: string, reason: string) => api<Bill>(`/bills/${id
 
 export const finaliseBill = (id: string) => api<Bill>(`/bills/${id}/finalise`, { method: "POST" });
 export const payBill = (id: string, input: PaymentInput) => api<Bill>(`/bills/${id}/payments`, { method: "POST", body: input });
+
+export const refundBill = (id: string, input: RefundInput) => api<Bill>(`/bills/${id}/refunds`, { method: "POST", body: input });
+export const listBillHistory = (outletId: string, filters: HistoryFilters, signal?: AbortSignal) =>
+  api<Page<BillHistoryRow>>(`/outlets/${outletId}/bills/history`, { signal, query: { ...filters, q: filters.q || undefined } });
+export const listCashiers = (outletId: string, signal?: AbortSignal) => api<{ id: string; name: string }[]>(`/outlets/${outletId}/bills/cashiers`, { signal });
+
+/** How a bill stands, in a word or two, with the colour to show it in. */
+export function billState(bill: { status: BillStatus; paidPaise: number; refundedPaise: number }): { label: string; tone: "neutral" | "success" | "danger" | "warning" } {
+  if (bill.status === "cancelled") return { label: "Cancelled", tone: "danger" };
+  if (bill.refundedPaise > 0) return { label: bill.refundedPaise >= bill.paidPaise ? "Refunded" : "Part refunded", tone: "warning" };
+  if (bill.status === "paid") return { label: "Paid", tone: "success" };
+  if (bill.status === "partially_paid") return { label: "Part paid", tone: "warning" };
+  if (bill.status === "finalised") return { label: "Unpaid", tone: "danger" };
+  return { label: "Open", tone: "neutral" };
+}
+
+/** The share of a line, GST included, for some of its units: what a refund by items comes to. */
+export function lineShare(line: Pick<BillLine, "quantity"> & { totalPaise: number }, quantity: number): number {
+  return Math.floor((line.totalPaise * quantity + Math.floor(line.quantity / 2)) / line.quantity);
+}
+
+const IST_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
+/** Today's date in India as `YYYY-MM-DD`, moved by a number of days. */
+export function istDate(offsetDays = 0, now = new Date()): string {
+  return IST_DAY.format(new Date(now.getTime() + offsetDays * 86_400_000));
+}
+
+const EVENT_WORDS: Record<BillEvent["type"], string> = { created: "Bill started", issued: "Bill issued", payment: "Payment received", refund: "Refund given", printed: "Printed", cancelled: "Cancelled" };
+/** "Payment received", "Bill issued"...: what a timeline entry is called. */
+export const eventTitle = (event: Pick<BillEvent, "type">) => EVENT_WORDS[event.type];
 
 export const METHOD_LABELS: Record<PaymentMethod, string> = { cash: "Cash", upi: "UPI", card: "Card" };
 

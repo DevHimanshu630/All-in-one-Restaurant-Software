@@ -120,6 +120,39 @@ Tables `cash_sessions` and `cash_movements`. One drawer per outlet: a unique ind
 - Closing locks the session row, and a cash payment locks it too, so a payment cannot slip in while the drawer is being counted.
 - Anyone who can bill may open, move cash and close. Closed sessions (`GET .../cash-register/sessions`) are for `billing.manage`.
 
+## Refunds
+
+Table `refunds`. `POST /bills/:id/refunds`, for managers and owners (`billing.manage`).
+
+- A refund is a **new record**. The bill, its items and its payments are never edited. `bills.refunded_paise` keeps the running total.
+- Send `amountPaise`, or `items` (lines and quantities): the amount is then the share of those lines, GST included.
+- Money goes back **the way it came**: the method must be one the bill was paid with, and no more than was paid by it (less what was already refunded by it). The total of all refunds can never pass what was paid.
+- A cash refund comes out of the open cash register and lowers its expected cash. It is refused when the register is closed or holds less than the refund.
+- Card and UPI refunds are only recorded here; the money is returned from the card machine or the UPI app.
+- A reason is required, and an `idempotencyKey`, as for payments.
+- A bill with money given back shows as "Part refunded" or "Refunded". Its status stays `paid`.
+- A GST credit note document is not produced yet (backlog).
+
+## Cancelling
+
+`POST /bills/:id/cancel`, always with a reason. The bill is kept, with who cancelled it, when and why.
+
+| Bill | Who | Rule |
+|---|---|---|
+| Draft | Anyone who bills | Cancelled at once. |
+| Issued, nothing paid | Manager or owner | Cancelled. It keeps its number, and the number is never used again. |
+| Issued, money held | Manager or owner | Refused (`BILL_HAS_PAYMENTS`) until every payment is refunded. |
+
+A cancelled bill cannot be changed, paid or cancelled again.
+
+## Billing history
+
+`GET /outlets/:outletId/bills/history` lists every bill of an outlet, newest first, with paging: drafts, unpaid, paid, refunded and cancelled. Filters: business days `from` / `to`, `status`, payment `method`, `cashierId`, and `q` (part of a bill number, table, customer name or mobile number).
+
+- Everyone who bills at an outlet sees all its bills, so any cashier can help a guest with an old bill.
+- It is read only. There is no endpoint that deletes a bill; records stay for as long as tax law needs them.
+- `GET /bills/:id` carries `events`: the bill's story in order (started, issued, each payment, each refund, each print, cancelled) with who and when.
+
 ## Endpoints
 
 All need `billing.use` and assignment to the outlet.
@@ -133,7 +166,9 @@ All need `billing.use` and assignment to the outlet.
 | `POST /bills/:id/lines` · `PATCH` / `DELETE /bills/:id/lines/:lineId` | Add, change quantity or discount, remove or void. |
 | `PUT` / `DELETE /bills/:id/discount` | Bill discount. |
 | `PUT /bills/:id/service-charge` | Take the service charge off, or put it back. |
-| `POST /bills/:id/cancel` | Cancel a draft, with a reason. The bill is kept. |
+| `POST /bills/:id/cancel` | Cancel a bill, with a reason. The bill is kept. |
+| `POST /bills/:id/refunds` | Give money back, by amount or by items. |
+| `GET /outlets/:outletId/bills/history` · `/cashiers` | Every bill of the outlet, with filters; the people who billed there. |
 | `POST /bills/:id/finalise` | Issue the bill: number, seller details, locked. |
 | `POST /bills/:id/payments` | Record one part of the payment. |
 | `GET /outlets/:outletId/cash-register` | The open session and what the drawer should hold. |
@@ -144,7 +179,7 @@ Every response is the whole bill with its amounts, so a screen never calculates 
 
 ## The screen
 
-`apps/web/src/components/pos/`: `pos-page.tsx` (menu, open bills, state), `bill-panel.tsx` (the bill), `item-chooser.tsx` (sizes and add-ons), `bill-dialogs.tsx` (discount, reason, customer), `payment-dialog.tsx` (cash, UPI, card, split), `cash-register.tsx` (the drawer, at `/pos/cash-register`).
+`apps/web/src/components/pos/`: `pos-page.tsx` (menu, open bills, state), `bill-panel.tsx` (the bill), `item-chooser.tsx` (sizes and add-ons), `bill-dialogs.tsx` (discount, reason, customer), `payment-dialog.tsx` (cash, UPI, card, split), `cash-register.tsx` (the drawer, at `/pos/cash-register`), `bill-history.tsx` (`/pos/history`), `bill-detail.tsx` (`/pos/bill?id=`), `refund-dialog.tsx`.
 
 - Changes are sent **one after another** in the order they were tapped, so fast taps never overtake each other.
 - `/` jumps to search; ↑ and ↓ move through the matches; Enter adds the marked one. A short code matches before a name.
