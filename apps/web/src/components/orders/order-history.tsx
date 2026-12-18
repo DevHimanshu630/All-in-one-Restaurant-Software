@@ -16,7 +16,7 @@ import { whenText } from "@/lib/cash-register";
 import { cn } from "@/lib/cn";
 import type { Channel } from "@/lib/menu";
 import { formatInr } from "@/lib/money";
-import { getOrderSetup, listOrderHistory, type OrderSetup, type OrderStatus, orderNumber, orderPlace, STATUS_LABELS, STATUS_TONES } from "@/lib/orders";
+import { getOrderSetup, listOrderHistory, type OrderSetup, type OrderStatus, orderNumber, orderPlace, STATUS_LABELS, STATUS_TONES, statusLabel } from "@/lib/orders";
 import { CHANNEL_LABELS } from "@/lib/outlet-menu";
 
 const PAGE_SIZE = 20;
@@ -200,7 +200,7 @@ function History({ outletId, outletName }: { outletId: string; outletName: strin
                     <td className="px-4 py-3 text-ink">{row.waiter?.name ?? row.createdByName}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-ink">{formatInr(row.bill && row.bill.status !== "cancelled" ? row.bill.totalPaise : row.totalPaise)}</td>
                     <td className="px-4 py-3">
-                      <Badge tone={STATUS_TONES[row.status]}>{STATUS_LABELS[row.status]}</Badge>
+                      <Badge tone={STATUS_TONES[row.status]}>{statusLabel(row)}</Badge>
                     </td>
                   </tr>
                 ))}
@@ -223,7 +223,7 @@ function History({ outletId, outletName }: { outletId: string; outletName: strin
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-1">
                       <span className="font-semibold tabular-nums text-ink">{formatInr(row.totalPaise)}</span>
-                      <Badge tone={STATUS_TONES[row.status]}>{STATUS_LABELS[row.status]}</Badge>
+                      <Badge tone={STATUS_TONES[row.status]}>{statusLabel(row)}</Badge>
                     </span>
                   </Link>
                 </li>

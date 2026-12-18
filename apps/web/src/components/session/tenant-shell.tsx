@@ -6,6 +6,7 @@ import { TENANT_NAV } from "@/components/layout/nav-items";
 import { can } from "@/lib/auth";
 import { EmailVerificationBanner } from "./email-verification-banner";
 import { NoOutletBanner, OutletSwitcher } from "./outlet-switcher";
+import { ReadyAlerts } from "./ready-alerts";
 import { SessionProvider, useSession } from "./session-provider";
 import { UserMenu } from "./user-menu";
 
@@ -24,7 +25,12 @@ function Shell({ children }: { children: ReactNode }) {
           <OutletSwitcher />
         </>
       }
-      topBarEnd={<UserMenu />}
+      topBarEnd={
+        <>
+          <ReadyAlerts />
+          <UserMenu />
+        </>
+      }
       banner={
         <>
           <EmailVerificationBanner />

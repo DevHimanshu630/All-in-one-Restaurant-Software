@@ -48,7 +48,7 @@ export function createRedis(url: string): Redis {
     },
     CacheService,
   ],
-  exports: [CacheService],
+  exports: [CacheService, REDIS],
 })
 export class CacheModule implements OnModuleInit, OnApplicationShutdown {
   constructor(@Inject(REDIS) private readonly redis: Redis) {}

@@ -2,7 +2,7 @@
 
 import { Pencil, Plus, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { RequirePermission } from "@/components/session/require-permission";
 import { useSession } from "@/components/session/session-provider";
@@ -13,10 +13,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { TextField } from "@/components/ui/text-field";
 import { can, readFormError } from "@/lib/auth";
 import { cn } from "@/lib/cn";
+import { type LiveEvent, useOutletEvents } from "@/lib/live";
 import { createTable, type DiningTable, elapsed, getOrderSetup, listTables, type OrderSetup, STATUS_LABELS, updateTable } from "@/lib/orders";
 import { NewOrderDialog } from "./new-order";
 
-const REFRESH_MS = 5000;
+/** Changes arrive live; this is the fallback for an update lost on a poor network. */
+const REFRESH_MS = 30_000;
 
 function TableDialog({ outletId, table, onClose, onSaved }: { outletId: string; table?: DiningTable; onClose: () => void; onSaved: (message: string) => void }) {
   const [name, setName] = useState(table?.name ?? "");
@@ -99,6 +101,16 @@ function Tables({ outletId, outletName, mayManage }: { outletId: string; outletN
   const [starting, setStarting] = useState<DiningTable>();
   const [notice, setNotice] = useState<string>();
   const [, setTick] = useState(0);
+  const refresh = useRef<() => void>(undefined);
+  const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useOutletEvents(
+    outletId,
+    useCallback((event: LiveEvent) => {
+      if (!["hello", "order", "kot", "bill"].includes(event.topic)) return;
+      clearTimeout(pending.current);
+      pending.current = setTimeout(() => !document.querySelector("dialog[open]") && refresh.current?.(), 150);
+    }, []),
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -114,6 +126,7 @@ function Tables({ outletId, outletName, mayManage }: { outletId: string; outletN
         .catch(() => {
           if (!controller.signal.aborted) setFailed(true);
         });
+    refresh.current = () => void load();
     void load();
     const timer = setInterval(() => document.visibilityState === "visible" && !document.querySelector("dialog[open]") && void load(), REFRESH_MS);
     return () => {

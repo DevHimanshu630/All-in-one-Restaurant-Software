@@ -11,7 +11,7 @@ import {
   REQUIRED_PERMISSION,
 } from './auth.decorators.js';
 import type { AuthedRequest } from './auth.types.js';
-import { type Permission, permissionsFor } from './permissions.js';
+import type { Permission } from './permissions.js';
 
 /**
  * Applied to every endpoint. An endpoint is private unless it is marked
@@ -49,11 +49,12 @@ export class AuthGuard implements CanActivate {
       );
     }
 
-    const permission = this.reflector.getAllAndOverride<Permission | undefined>(
+    const needed = this.reflector.getAllAndOverride<Permission[] | undefined>(
       REQUIRED_PERMISSION,
       targets,
     );
-    if (permission && !permissionsFor(req.auth.role).includes(permission)) {
+    const held = req.auth.permissions;
+    if (needed?.length && !needed.some((p) => held.includes(p))) {
       throw new ApiException(
         403,
         'FORBIDDEN',

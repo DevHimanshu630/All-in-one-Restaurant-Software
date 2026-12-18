@@ -7,6 +7,8 @@ export interface RequestStore {
   /** Where the request came from, for the audit log. */
   ip?: string;
   userAgent?: string;
+  /** Live updates to send once the request has succeeded. */
+  events?: unknown[];
 }
 
 const storage = new AsyncLocalStorage<RequestStore>();

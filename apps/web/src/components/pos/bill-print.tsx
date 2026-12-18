@@ -2,14 +2,19 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { KotSlip } from "@/components/kitchen/kot-slip";
 import { type Bill, billTime, DOCUMENT_TITLES, discountText, lineChoices, METHOD_LABELS, paymentText, rateText } from "@/lib/bills";
 import { cn } from "@/lib/cn";
+import type { KitchenTicket } from "@/lib/kitchen";
 import { formatInr } from "@/lib/money";
 import { CHANNEL_LABELS } from "@/lib/outlet-menu";
 import { type PaperWidth, pageOf } from "@/lib/printers";
 
 /** What goes to the printer: a bill, or a test page for a printer that is being set up. */
-export type PrintJob = { kind: "bill"; bill: Bill; paper: PaperWidth; duplicate: boolean } | { kind: "test"; paper: PaperWidth; printerName: string; outletName: string };
+export type PrintJob =
+  | { kind: "bill"; bill: Bill; paper: PaperWidth; duplicate: boolean }
+  | { kind: "test"; paper: PaperWidth; printerName: string; outletName: string }
+  | { kind: "kot"; ticket: KitchenTicket; paper: PaperWidth; duplicate: boolean; outletName: string };
 
 const Rule = () => <div className="my-1.5 border-t border-dashed border-black" />;
 const Pair = ({ left, right, bold }: { left: ReactNode; right: ReactNode; bold?: boolean }) => (
@@ -293,12 +298,15 @@ function PrintHost({ job, onDone }: { job: PrintJob; onDone: () => void }) {
     };
   }, [job, onDone]);
 
-  const page = pageOf(job.paper);
+  // A kitchen ticket is always a roll, even when the outlet's receipts are A4.
+  const page = pageOf(job.kind === "kot" && job.paper === "a4" ? "80mm" : job.paper);
   return createPortal(
     <div className="print-area">
       {/* The paper size for this job: a roll is as long as the bill needs. */}
-      <style>{`@page { size: ${page.size}; margin: ${job.paper === "a4" ? "12mm 10mm" : "3mm 4mm"}; }`}</style>
-      {job.kind === "test" ? <TestPage paper={job.paper} printerName={job.printerName} outletName={job.outletName} /> : job.paper === "a4" ? <Invoice bill={job.bill} duplicate={job.duplicate} /> : <Receipt bill={job.bill} paper={job.paper} duplicate={job.duplicate} />}
+      <style>{`@page { size: ${page.size}; margin: ${job.paper === "a4" && job.kind !== "kot" ? "12mm 10mm" : "3mm 4mm"}; }`}</style>
+      {job.kind === "kot" ? (
+        <KotSlip ticket={job.ticket} paper={job.paper} duplicate={job.duplicate} outletName={job.outletName} />
+      ) : job.kind === "test" ? <TestPage paper={job.paper} printerName={job.printerName} outletName={job.outletName} /> : job.paper === "a4" ? <Invoice bill={job.bill} duplicate={job.duplicate} /> : <Receipt bill={job.bill} paper={job.paper} duplicate={job.duplicate} />}
     </div>,
     document.body,
   );

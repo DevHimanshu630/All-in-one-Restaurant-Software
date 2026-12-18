@@ -7,11 +7,13 @@ import { CacheModule } from './cache/cache.module.js';
 import { ConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
+import { KitchenModule } from './kitchen/kitchen.module.js';
 
 import { MailModule } from './mail/mail.module.js';
 import { MenuModule } from './menu/menu.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { OutletsModule } from './outlets/outlets.module.js';
+import { RealtimeModule } from './realtime/realtime.module.js';
 import { RestaurantModule } from './restaurant/restaurant.module.js';
 import { FilesModule } from './storage/files.module.js';
 import { StaffModule } from './staff/staff.module.js';
@@ -33,6 +35,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     CacheModule,
     FilesModule,
     MailModule,
+    RealtimeModule,
     AuthModule,
     HealthModule,
     StaffModule,
@@ -42,6 +45,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     MenuModule,
     BillingModule,
     OrdersModule,
+    KitchenModule,
   ],
 })
 export class AppModule {}

@@ -1,6 +1,7 @@
 "use client";
 
 import { KeyRound, LogOut, MoreHorizontal, Search, ShieldCheck, Store, UserCheck, UserPlus, UserX, Users } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { RequirePermission } from "@/components/session/require-permission";
@@ -248,10 +249,16 @@ function StaffList() {
           title="Staff"
           description={session.user.role === "owner" ? "The people who can sign in to your restaurant, and what each may do." : "The people who work at your outlets, and what each may do."}
         />
-        <Button onClick={() => setAdding(true)}>
-          <UserPlus aria-hidden className="size-4" />
-          Add staff
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/staff/roles" className="flex h-10 items-center gap-1.5 rounded-control border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand">
+            <ShieldCheck aria-hidden className="size-4 text-muted" />
+            Roles and permissions
+          </Link>
+          <Button onClick={() => setAdding(true)}>
+            <UserPlus aria-hidden className="size-4" />
+            Add staff
+          </Button>
+        </div>
       </div>
 
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

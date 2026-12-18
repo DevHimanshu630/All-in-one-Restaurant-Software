@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { type Selectable, sql, type Transaction } from 'kysely';
 import type { AuthContext } from '../auth/auth.types.js';
-import { permissionsFor } from '../auth/permissions.js';
 import { ApiException } from '../common/api-error.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
 import type {
@@ -15,6 +14,7 @@ import { RequestContext } from '../logging/request-context.js';
 import { businessDate } from '../common/business-time.js';
 import { OutletMenuService } from '../menu/outlet-menu.service.js';
 import { OutletAccessService } from '../outlets/outlet-access.service.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 import { OutletSettingsService } from '../outlets/outlet-settings.service.js';
 import {
   type BillAmounts,
@@ -69,6 +69,8 @@ export interface BillConfig {
   orderTypes: OrderChannel[];
   paymentMethods: PaymentMethod[];
   printAfterPayment: boolean;
+  /** Print a paper ticket for the kitchen when an order is sent. */
+  kotPrinting: boolean;
   /** Fixed charges by order type, in paise; 0 for none. */
   charges: Record<OrderChannel, number>;
   /** The GST rate of those charges: the restaurant's default rate. */
@@ -130,6 +132,7 @@ export class BillsService {
     private readonly outletAccess: OutletAccessService,
     private readonly outletSettings: OutletSettingsService,
     private readonly outletMenu: OutletMenuService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   async create(
@@ -1306,6 +1309,7 @@ export class BillsService {
         orderTypes: settings.orderTypes,
         paymentMethods: settings.paymentMethods,
         printAfterPayment: settings.printAfterPayment,
+        kotPrinting: settings.kotPrinting,
         charges: {
           dine_in: 0,
           takeaway: settings.packagingChargePaise,
@@ -1334,7 +1338,7 @@ export class BillsService {
   }
 
   private mayManage(actor: AuthContext): boolean {
-    return permissionsFor(actor.role).includes('billing.manage');
+    return actor.permissions.includes('billing.manage');
   }
 
   assertMayManage(actor: AuthContext, message: string): void {
@@ -1680,5 +1684,14 @@ export class BillsService {
         metadata: JSON.stringify({ ...metadata, outletName: outlet?.name }),
       })
       .execute();
+    if (typeof metadata.outletId === 'string') {
+      // Whatever is worth a line in the log is worth showing on open screens at once.
+      this.realtime.announce(actor.tenantId, metadata.outletId, {
+        topic: action.split('.')[0],
+        action,
+        billId: metadata.billId,
+        orderId: metadata.orderId,
+      });
+    }
   }
 }

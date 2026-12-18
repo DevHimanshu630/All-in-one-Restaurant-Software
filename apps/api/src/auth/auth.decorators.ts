@@ -24,10 +24,10 @@ export const REQUIRED_PERMISSION = 'auth:permission';
 
 /**
  * Names the permission an endpoint needs. A signed-in user whose role does
- * not include it gets 403.
+ * not include it gets 403. With several, any one of them is enough.
  */
-export const RequirePermission = (permission: Permission) =>
-  SetMetadata(REQUIRED_PERMISSION, permission);
+export const RequirePermission = (...permissions: Permission[]) =>
+  SetMetadata(REQUIRED_PERMISSION, permissions);
 
 export const ALLOWED_BEFORE_PASSWORD_CHANGE = 'auth:before-password-change';
 

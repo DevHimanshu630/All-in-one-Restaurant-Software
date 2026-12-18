@@ -143,13 +143,15 @@ export class OutletOrdersController {
   @ApiOperation({
     summary: 'How this outlet takes orders',
     description:
-      'The order types it offers, and the people who can be the waiter of an order: everyone active who takes orders here.',
+      'The order types it offers, the people who can be the waiter of an order (everyone active who takes orders here), and whether a paper kitchen ticket is printed when an order is sent.',
   })
   @ApiResponse({
     status: 200,
     standardSchema: z.object({
       orderTypes: z.array(z.enum(['dine_in', 'takeaway', 'delivery'])),
       waiters: z.array(z.object({ id: z.uuid(), name: z.string() })),
+      kotPrinting: z.boolean(),
+      kitchenPaper: z.enum(['58mm', '80mm', 'a4']),
     }),
   })
   setup(

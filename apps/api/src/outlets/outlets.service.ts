@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Selectable, Transaction } from 'kysely';
 import type { AuthContext } from '../auth/auth.types.js';
-import { permissionsFor } from '../auth/permissions.js';
 import { ApiException } from '../common/api-error.js';
 import { diff } from '../common/changes.js';
 import { type StateCode, stateName } from '../common/india.js';
@@ -256,7 +255,7 @@ export class OutletsService {
         const ownerOnly = OWNER_ONLY_FIELDS.filter((field) => field in changes);
         if (
           ownerOnly.length > 0 &&
-          !permissionsFor(actor.role).includes('business.manage')
+          !actor.permissions.includes('business.manage')
         ) {
           throw new ApiException(
             403,

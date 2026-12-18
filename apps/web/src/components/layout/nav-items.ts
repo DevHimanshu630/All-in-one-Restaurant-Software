@@ -29,7 +29,7 @@ export const TENANT_NAV: NavItem[] = [
   { label: "Dashboard", icon: "dashboard", href: "/dashboard", permission: "dashboard.view" },
   { label: "POS & Billing", icon: "pos", href: "/pos", permission: "billing.use" },
   { label: "Orders", icon: "orders", href: "/orders", permission: "orders.manage" },
-  { label: "Kitchen", icon: "kitchen", permission: "kitchen.use" },
+  { label: "Kitchen", icon: "kitchen", href: "/kitchen", permission: "kitchen.use" },
   { label: "Tables", icon: "tables", href: "/tables", permission: "orders.manage" },
   { label: "Menu", icon: "menu", href: "/menu", permission: "menu.manage" },
   // What has run out today, at the outlet the person is working at.

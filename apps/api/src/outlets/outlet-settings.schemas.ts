@@ -61,6 +61,16 @@ const sharedShape = {
   packagingChargePaise: charge,
   /** Added once to every delivery bill, in paise. 0 for none. */
   deliveryChargePaise: charge,
+  /** The kitchen confirms each ticket before it starts cooking. */
+  kitchenAcceptStep: z.boolean({ error: 'Choose yes or no.' }),
+  /** Minutes a ticket should take from sent to ready. 0 for no target. */
+  kitchenTargetMinutes: z
+    .number({ error: 'Enter the minutes.' })
+    .int({ error: 'Enter whole minutes.' })
+    .min(0, { error: 'Enter 0 or more.' })
+    .max(240, { error: 'Enter 240 or less.' }),
+  /** Print a paper ticket for the kitchen when an order is sent. */
+  kotPrinting: z.boolean({ error: 'Choose yes or no.' }),
 };
 
 const billPrefix = z
@@ -97,6 +107,9 @@ export const BUILT_IN_SETTINGS: SharedSettings = {
   printAfterPayment: false,
   packagingChargePaise: 0,
   deliveryChargePaise: 0,
+  kitchenAcceptStep: false,
+  kitchenTargetMinutes: 15,
+  kotPrinting: false,
 };
 
 /** Every field optional; `null` puts a setting back to its default. */

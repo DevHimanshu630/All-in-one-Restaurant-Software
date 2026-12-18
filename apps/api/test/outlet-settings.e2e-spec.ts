@@ -379,6 +379,9 @@ describe('Outlet settings and opening hours (e2e)', () => {
         printAfterPayment: false,
         packagingChargePaise: 0,
         deliveryChargePaise: 0,
+        kitchenAcceptStep: false,
+        kitchenTargetMinutes: 15,
+        kotPrinting: false,
         billPrefix: 'AND',
       });
     });

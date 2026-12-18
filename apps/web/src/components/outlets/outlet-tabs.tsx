@@ -8,13 +8,14 @@ import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/cn";
 import { getOutlet, type Outlet } from "@/lib/outlets";
 
-export type OutletTab = "details" | "hours" | "settings" | "menu" | "printers";
+export type OutletTab = "details" | "hours" | "settings" | "menu" | "kitchen" | "printers";
 
 const TABS: { tab: OutletTab; label: string; path: string }[] = [
   { tab: "details", label: "Details", path: "/outlets/edit" },
   { tab: "hours", label: "Opening hours", path: "/outlets/hours" },
   { tab: "settings", label: "Settings", path: "/outlets/settings" },
   { tab: "menu", label: "Menu", path: "/outlets/menu" },
+  { tab: "kitchen", label: "Kitchen", path: "/outlets/kitchen" },
   { tab: "printers", label: "Printers", path: "/outlets/printers" },
 ];
 

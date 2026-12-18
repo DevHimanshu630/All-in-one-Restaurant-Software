@@ -20,6 +20,12 @@ export interface SharedSettings {
   packagingChargePaise: number;
   /** Added once to every delivery bill, in paise. 0 for none. */
   deliveryChargePaise: number;
+  /** The kitchen confirms each ticket before it starts cooking. */
+  kitchenAcceptStep: boolean;
+  /** Minutes a ticket should take from sent to ready. 0 for no target. */
+  kitchenTargetMinutes: number;
+  /** Print a paper ticket for the kitchen when an order is sent. */
+  kotPrinting: boolean;
 }
 export interface OutletSettings extends SharedSettings {
   billPrefix: string;

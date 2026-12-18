@@ -568,8 +568,63 @@ export interface KotsTable {
   number: number;
   kind: 'new' | 'cancel';
   reason: string | null;
+  /** A calendar date, `YYYY-MM-DD`. */
+  business_date: ColumnType<string, string, string>;
+  /** The ticket number of the day at this outlet. */
+  seq: number;
+  status: Generated<KotStatus>;
+  cancelled_at: NullableTimestamp;
+  print_count: Generated<number>;
+  accepted_at: NullableTimestamp;
+  accepted_by: string | null;
+  preparing_at: NullableTimestamp;
+  preparing_by: string | null;
+  ready_at: NullableTimestamp;
+  ready_by: string | null;
+  served_at: NullableTimestamp;
+  served_by: string | null;
   created_by: string;
   created_at: Generated<Date>;
+}
+
+export type KotStatus =
+  'new' | 'accepted' | 'preparing' | 'ready' | 'served' | 'cancelled';
+
+export interface KitchenStationsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  name: string;
+  is_default: Generated<boolean>;
+  status: Generated<'active' | 'inactive'>;
+  target_minutes: number | null;
+  position: Generated<number>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface KitchenRoutesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  station_id: string;
+  category_id: string | null;
+  item_id: string | null;
+}
+
+export interface KotSequencesTable {
+  tenant_id: string;
+  outlet_id: string;
+  business_date: ColumnType<string, string, string>;
+  last_seq: Generated<number>;
+}
+
+export interface RolePermissionsTable {
+  tenant_id: string;
+  role: UserRole;
+  permissions: ColumnType<unknown, string, string>;
+  updated_by: string | null;
+  updated_at: Generated<Date>;
 }
 
 export interface OrderItemsTable {
@@ -611,6 +666,25 @@ export interface KotItemsTable {
   detail: string | null;
   note: string | null;
   quantity: number;
+  station_id: string | null;
+  station_name: string | null;
+  status: Generated<KotStatus>;
+  cancelled_quantity: Generated<number>;
+  cancelled_at: NullableTimestamp;
+  cancel_reason: string | null;
+  was_status: KotStatus | null;
+  seen_at: NullableTimestamp;
+  seen_by: string | null;
+  wasted: boolean | null;
+  position: Generated<number>;
+  accepted_at: NullableTimestamp;
+  accepted_by: string | null;
+  preparing_at: NullableTimestamp;
+  preparing_by: string | null;
+  ready_at: NullableTimestamp;
+  ready_by: string | null;
+  served_at: NullableTimestamp;
+  served_by: string | null;
 }
 
 export interface OrderEventsTable {
@@ -660,4 +734,8 @@ export interface Database {
   order_items: OrderItemsTable;
   kot_items: KotItemsTable;
   order_events: OrderEventsTable;
+  kitchen_stations: KitchenStationsTable;
+  kitchen_routes: KitchenRoutesTable;
+  kot_sequences: KotSequencesTable;
+  role_permissions: RolePermissionsTable;
 }
