@@ -12,6 +12,7 @@ import { CheckCards, ChoiceCards, FormSection } from "@/components/ui/form-secti
 import { SaveBar } from "@/components/ui/save-bar";
 import { Spinner } from "@/components/ui/spinner";
 import { TextField } from "@/components/ui/text-field";
+import { parseRupees, rupeesInput } from "@/lib/money";
 import { can, readFormError } from "@/lib/auth";
 import {
   billPrefixProblem,
@@ -45,6 +46,8 @@ interface Values {
   serviceChargePercent: string;
   serviceChargeOrderTypes: OrderType[];
   printAfterPayment: boolean;
+  packagingCharge: string;
+  deliveryCharge: string;
 }
 
 const toValues = (s: OutletSettings): Values => ({
@@ -58,8 +61,11 @@ const toValues = (s: OutletSettings): Values => ({
   serviceChargePercent: s.serviceChargePercent > 0 ? String(s.serviceChargePercent) : "",
   serviceChargeOrderTypes: s.serviceChargeOrderTypes,
   printAfterPayment: s.printAfterPayment,
+  packagingCharge: s.packagingChargePaise > 0 ? rupeesInput(s.packagingChargePaise) : "",
+  deliveryCharge: s.deliveryChargePaise > 0 ? rupeesInput(s.deliveryChargePaise) : "",
 });
 
+// A charge that is not an amount becomes -1: it counts as a change, so Save is offered and says what is wrong.
 const fromValues = (v: Values): OutletSettings => ({
   orderTypes: v.orderTypes,
   paymentMethods: v.paymentMethods,
@@ -70,7 +76,17 @@ const fromValues = (v: Values): OutletSettings => ({
   serviceChargePercent: v.serviceCharge ? Number(v.serviceChargePercent) : 0,
   serviceChargeOrderTypes: v.serviceChargeOrderTypes,
   printAfterPayment: v.printAfterPayment,
+  packagingChargePaise: parseRupees(v.packagingCharge.trim() === "" ? "0" : v.packagingCharge) ?? -1,
+  deliveryChargePaise: parseRupees(v.deliveryCharge.trim() === "" ? "0" : v.deliveryCharge) ?? -1,
 });
+
+/** What is wrong with a charge typed into the form, or nothing. Empty means no charge. */
+const chargeProblem = (text: string) => {
+  if (text.trim() === "") return undefined;
+  const paise = parseRupees(text);
+  if (paise === undefined) return "Enter an amount in rupees, for example 10 or 12.50.";
+  return paise > 100_000 ? "Enter 1,000 or less." : undefined;
+};
 
 /** The groups shown as sections, each resettable as a whole. */
 const GROUPS = {
@@ -79,6 +95,7 @@ const GROUPS = {
   bill: ["billPrefix", "billHeader", "billFooter", "rounding"],
   serviceCharge: ["serviceChargePercent", "serviceChargeOrderTypes"],
   printing: ["printAfterPayment"],
+  charges: ["packagingChargePaise", "deliveryChargePaise"],
 } as const satisfies Record<string, readonly SettingKey[]>;
 type Group = keyof typeof GROUPS;
 
@@ -189,6 +206,8 @@ function SettingsForm({ source }: { source: Source }) {
       paymentMethods: values.paymentMethods.length === 0 ? "Choose at least one payment method." : undefined,
       billPrefix: outletMode ? billPrefixProblem(values.billPrefix) : undefined,
       serviceChargePercent: values.serviceCharge ? serviceChargeProblem(values.serviceChargePercent) : undefined,
+      packagingCharge: chargeProblem(values.packagingCharge),
+      deliveryCharge: chargeProblem(values.deliveryCharge),
       serviceChargeOrderTypes: values.serviceCharge && values.serviceChargeOrderTypes.length === 0 ? "Choose at least one order type for the service charge." : undefined,
     };
     for (const key of Object.keys(problems) as (keyof Values)[]) if (!problems[key]) delete problems[key];
@@ -325,6 +344,35 @@ function SettingsForm({ source }: { source: Source }) {
             error={errors.serviceChargeOrderTypes}
           />
         )}
+      </FormSection>
+
+      <FormSection title="Takeaway and delivery charges" description="A fixed amount added once to each takeaway or delivery bill. GST is charged on it at the restaurant's default rate. Leave empty for no charge." aside={aside("charges")}>
+        <TextField
+          label="Packaging charge for takeaway"
+          optional
+          name="packagingCharge"
+          prefix="₹"
+          inputMode="decimal"
+          autoComplete="off"
+          maxLength={8}
+          placeholder="0"
+          value={values.packagingCharge}
+          onChange={(e) => set("packagingCharge", e.target.value, "packagingChargePaise")}
+          error={errors.packagingCharge}
+        />
+        <TextField
+          label="Delivery charge"
+          optional
+          name="deliveryCharge"
+          prefix="₹"
+          inputMode="decimal"
+          autoComplete="off"
+          maxLength={8}
+          placeholder="0"
+          value={values.deliveryCharge}
+          onChange={(e) => set("deliveryCharge", e.target.value, "deliveryChargePaise")}
+          error={errors.deliveryCharge}
+        />
       </FormSection>
 
       <FormSection title="Printing" description="When the receipt is printed. Printers and their paper are set up on the outlet's Printers tab." aside={aside("printing")}>

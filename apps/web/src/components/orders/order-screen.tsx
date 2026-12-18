@@ -665,6 +665,12 @@ function OrderScreen({ orderId }: { orderId: string }) {
                     <dd className="tabular-nums">{formatInr(order.amounts.serviceChargePaise)}</dd>
                   </div>
                 )}
+                {order.amounts.chargePaise > 0 && (
+                  <div className="flex justify-between text-muted">
+                    <dt>{order.orderType === "delivery" ? "Delivery charge" : "Packaging charge"}</dt>
+                    <dd className="tabular-nums">{formatInr(order.amounts.chargePaise)}</dd>
+                  </div>
+                )}
                 {order.amounts.taxPaise > 0 && (
                   <div className="flex justify-between text-muted">
                     <dt>GST</dt>

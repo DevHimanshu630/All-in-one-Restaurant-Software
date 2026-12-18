@@ -219,6 +219,7 @@ function Detail() {
               {bill.amounts.itemDiscountPaise > 0 && <Amount label="Item discounts" value={`- ${formatInr(bill.amounts.itemDiscountPaise)}`} />}
               {bill.discount && <Amount label={`Bill discount (${discountText(bill.discount).replace(" off", "")}) · ${bill.discount.reason ?? ""}`} value={`- ${formatInr(bill.amounts.billDiscountPaise)}`} />}
               {bill.serviceCharge.rateBps > 0 && (bill.serviceCharge.removed ? <Amount tone="muted" label={`Service charge removed · ${bill.serviceCharge.removedReason ?? ""}`} value={formatInr(0)} /> : <Amount label={`Service charge (${rateText(bill.serviceCharge.rateBps)})`} value={formatInr(bill.amounts.serviceChargePaise)} />)}
+              {bill.charge && <Amount label={bill.charge.label} value={formatInr(bill.charge.amountPaise)} />}
               {bill.taxGroups
                 .filter((group) => group.rateBps > 0)
                 .flatMap((group) => [

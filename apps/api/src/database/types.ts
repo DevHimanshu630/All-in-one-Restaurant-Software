@@ -342,6 +342,12 @@ export interface BillsTable {
   cancelled_at: NullableTimestamp;
   cancelled_by: string | null;
   cancel_reason: string | null;
+  charge_label: string | null;
+  charge_paise: Generated<number>;
+  charge_tax_bps: Generated<number>;
+  charge_taxable_paise: Generated<number>;
+  charge_cgst_paise: Generated<number>;
+  charge_sgst_paise: Generated<number>;
   order_id: string | null;
   created_by: string;
   created_at: Timestamp;

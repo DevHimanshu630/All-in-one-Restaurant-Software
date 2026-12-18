@@ -307,6 +307,7 @@ describe('Orders (e2e)', () => {
       expect(res.body.amounts).toEqual({
         grossPaise: 31900,
         serviceChargePaise: 0,
+        chargePaise: 0,
         taxPaise: 1596,
         roundOffPaise: 4,
         totalPaise: 33500,
@@ -1635,6 +1636,130 @@ describe('Orders (e2e)', () => {
       );
       const any = (await history('?pageSize=1')).body.data[0];
       await send('delete', `/orders/${any.id}`, owner.cookie).expect(404);
+    });
+  });
+  describe('packaging and delivery charges', () => {
+    const settings = (body: object) =>
+      send('patch', `/outlets/${owner.mainId}/settings`, owner.cookie, body);
+
+    afterAll(async () => {
+      await settings({
+        packagingChargePaise: null,
+        deliveryChargePaise: null,
+        orderTypes: null,
+      }).expect(200);
+    });
+
+    it('adds the packaging charge once to a takeaway order and its bill, with GST', async () => {
+      await settings({
+        packagingChargePaise: 1000,
+        deliveryChargePaise: 4000,
+        orderTypes: ['dine_in', 'takeaway', 'delivery'],
+      }).expect(200);
+      const o = (
+        await take(
+          { orderType: 'takeaway', items: [{ itemId: tea, quantity: 2 }] },
+          cashier,
+        )
+      ).body;
+      // 40 + 10 packaging, 5% GST on both = 52.50, rounded to 53.
+      expect(o.amounts).toEqual({
+        grossPaise: 4000,
+        serviceChargePaise: 0,
+        chargePaise: 1000,
+        taxPaise: 250,
+        roundOffPaise: 50,
+        totalPaise: 5300,
+      });
+      await sendToKitchen(o.id, cashier);
+      const billId = (await send('post', `/orders/${o.id}/bill`, cashier)).body
+        .bill.id;
+      const bill = (await get(`/bills/${billId}`, cashier)).body;
+      expect(bill.charge).toEqual({
+        label: 'Packaging charge',
+        amountPaise: 1000,
+        taxRateBps: 500,
+      });
+      expect(bill.amounts).toMatchObject({
+        grossPaise: 4000,
+        chargePaise: 1000,
+        taxablePaise: 5000,
+        cgstPaise: 125,
+        sgstPaise: 125,
+        totalPaise: 5300,
+      });
+      expect(bill.taxGroups).toEqual([
+        { rateBps: 500, taxablePaise: 5000, cgstPaise: 125, sgstPaise: 125 },
+      ]);
+      // A discount does not touch the charge.
+      const discounted = await send(
+        'put',
+        `/bills/${billId}/discount`,
+        manager,
+        {
+          type: 'percent',
+          value: 5000,
+          reason: 'Staff meal',
+        },
+      );
+      expect(discounted.body.amounts).toMatchObject({
+        billDiscountPaise: 2000,
+        chargePaise: 1000,
+        taxablePaise: 3000,
+      });
+    });
+
+    it('adds the delivery charge to a delivery order, and none to dine-in', async () => {
+      const d = (
+        await take(
+          {
+            orderType: 'delivery',
+            customerName: 'Ravi',
+            customerPhone: '9820054321',
+            deliveryAddress: '12 Hill Road',
+            items: [{ itemId: tea }],
+          },
+          cashier,
+        )
+      ).body;
+      // 20 + 40 delivery, 5% GST = 63.
+      expect(d.amounts).toMatchObject({ chargePaise: 4000, totalPaise: 6300 });
+      const dine = await order({ items: [{ itemId: tea }] });
+      expect(dine.amounts).toMatchObject({ chargePaise: 0, totalPaise: 2100 });
+      // An order with nothing on it has no charge yet.
+      const empty = (await take({ orderType: 'takeaway' }, cashier)).body;
+      expect(empty.amounts).toMatchObject({ chargePaise: 0, totalPaise: 0 });
+    });
+
+    it('charges a takeaway bill made at the counter too, and keeps it on the bill for ever', async () => {
+      const bill = await newBill(cashier, 'takeaway');
+      const res = await add(bill.id, { itemId: tea });
+      expect(res.body.charge).toMatchObject({
+        label: 'Packaging charge',
+        amountPaise: 1000,
+      });
+      expect(res.body.amounts.totalPaise).toBe(3200);
+      const paid = await send('post', `/bills/${bill.id}/payments`, cashier, {
+        idempotencyKey: randomUUID(),
+        method: 'upi',
+        amountPaise: 3200,
+      });
+      expect(paid.body.status).toBe('paid');
+      await settings({ packagingChargePaise: 5000 }).expect(200);
+      const later = (await get(`/bills/${bill.id}`, cashier)).body;
+      expect(later.charge.amountPaise).toBe(1000);
+      expect(later.amounts.totalPaise).toBe(3200);
+    });
+
+    it('checks the amounts in the settings', async () => {
+      for (const [body, field] of [
+        [{ packagingChargePaise: -1 }, 'packagingChargePaise'],
+        [{ deliveryChargePaise: 10.5 }, 'deliveryChargePaise'],
+        [{ deliveryChargePaise: 100001 }, 'deliveryChargePaise'],
+      ] as [object, string][]) {
+        const res = await settings(body);
+        expect([res.status, fieldsOf(res)]).toEqual([400, [field]]);
+      }
     });
   });
 });

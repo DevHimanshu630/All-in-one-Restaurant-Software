@@ -97,6 +97,7 @@ export function Receipt({ bill, paper, duplicate }: { bill: Bill; paper: PaperWi
       <Pair left="Subtotal" right={formatInr(amounts.grossPaise - amounts.itemDiscountPaise)} />
       {amounts.billDiscountPaise > 0 && <Pair left="Discount" right={`- ${formatInr(amounts.billDiscountPaise)}`} />}
       {amounts.serviceChargePaise > 0 && <Pair left={`Service charge ${rateText(bill.serviceCharge.rateBps)}`} right={formatInr(amounts.serviceChargePaise)} />}
+      {bill.charge && <Pair left={bill.charge.label} right={formatInr(bill.charge.amountPaise)} />}
       {bill.taxGroups
         .filter((group) => group.rateBps > 0)
         .flatMap((group) => [
@@ -234,6 +235,7 @@ export function Invoice({ bill, duplicate }: { bill: Bill; duplicate: boolean })
           <Pair left="Subtotal" right={formatInr(amounts.grossPaise - amounts.itemDiscountPaise)} />
           {amounts.billDiscountPaise > 0 && <Pair left="Discount" right={`- ${formatInr(amounts.billDiscountPaise)}`} />}
           {amounts.serviceChargePaise > 0 && <Pair left={`Service charge ${rateText(bill.serviceCharge.rateBps)}`} right={formatInr(amounts.serviceChargePaise)} />}
+          {bill.charge && <Pair left={bill.charge.label} right={formatInr(bill.charge.amountPaise)} />}
           {bill.chargeTax && !bill.pricesIncludeTax && <Pair left="CGST" right={formatInr(amounts.cgstPaise)} />}
           {bill.chargeTax && !bill.pricesIncludeTax && <Pair left="SGST" right={formatInr(amounts.sgstPaise)} />}
           {amounts.roundOffPaise !== 0 && <Pair left="Round off" right={`${amounts.roundOffPaise > 0 ? "+ " : "- "}${formatInr(Math.abs(amounts.roundOffPaise))}`} />}

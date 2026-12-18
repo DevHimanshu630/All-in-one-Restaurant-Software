@@ -290,6 +290,8 @@ export const orderSchema = orderSummarySchema.extend({
   amounts: z.object({
     grossPaise: z.number().int(),
     serviceChargePaise: z.number().int(),
+    /** The outlet's packaging charge (takeaway) or delivery charge (delivery); 0 for none. */
+    chargePaise: z.number().int(),
     taxPaise: z.number().int(),
     roundOffPaise: z.number().int(),
     totalPaise: z.number().int(),

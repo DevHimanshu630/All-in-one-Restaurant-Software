@@ -377,6 +377,8 @@ describe('Outlet settings and opening hours (e2e)', () => {
         serviceChargePercent: 0,
         serviceChargeOrderTypes: ['dine_in'],
         printAfterPayment: false,
+        packagingChargePaise: 0,
+        deliveryChargePaise: 0,
         billPrefix: 'AND',
       });
     });

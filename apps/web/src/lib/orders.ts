@@ -62,7 +62,7 @@ export interface Order extends OrderSummary {
   notes: string | null;
   items: OrderItem[];
   kots: Kot[];
-  amounts: { grossPaise: number; serviceChargePaise: number; taxPaise: number; roundOffPaise: number; totalPaise: number };
+  amounts: { grossPaise: number; serviceChargePaise: number; chargePaise: number; taxPaise: number; roundOffPaise: number; totalPaise: number };
   mergedInto: { id: string; number: number } | null;
   splitFrom: { id: string; number: number } | null;
   cancelReason: string | null;

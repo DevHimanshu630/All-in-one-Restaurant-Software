@@ -3,7 +3,11 @@ import { type Selectable, sql, type Transaction } from 'kysely';
 import type { AuthContext } from '../auth/auth.types.js';
 import { permissionsFor } from '../auth/permissions.js';
 import { calculateBill } from '../billing/bill-calc.js';
-import { type BillConfig, BillsService } from '../billing/bills.service.js';
+import {
+  type BillConfig,
+  BillsService,
+  chargeFor,
+} from '../billing/bills.service.js';
 import {
   type ModifierSnapshot,
   resolveMenuLine,
@@ -1672,10 +1676,12 @@ export class OrdersService {
       pricesIncludeTax: config.pricesIncludeTax,
       chargeTax: config.chargeTax,
       roundToRupee: config.roundToRupee,
+      extraCharge: chargeFor(config, order.order_type),
     });
     return {
       grossPaise: amounts.grossPaise,
       serviceChargePaise: amounts.serviceChargePaise,
+      chargePaise: amounts.charge.amountPaise,
       taxPaise: amounts.cgstPaise + amounts.sgstPaise,
       roundOffPaise: amounts.roundOffPaise,
       totalPaise: amounts.totalPaise,

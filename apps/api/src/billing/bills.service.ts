@@ -69,6 +69,28 @@ export interface BillConfig {
   orderTypes: OrderChannel[];
   paymentMethods: PaymentMethod[];
   printAfterPayment: boolean;
+  /** Fixed charges by order type, in paise; 0 for none. */
+  charges: Record<OrderChannel, number>;
+  /** The GST rate of those charges: the restaurant's default rate. */
+  chargeTaxBps: number;
+}
+
+const CHARGE_LABELS: Record<OrderChannel, string> = {
+  dine_in: 'Charge',
+  takeaway: 'Packaging charge',
+  delivery: 'Delivery charge',
+};
+
+/** The fixed charge an outlet adds to a bill of this order type, if any. */
+export function chargeFor(config: BillConfig, orderType: OrderChannel) {
+  const amountPaise = config.charges[orderType] ?? 0;
+  return amountPaise > 0
+    ? {
+        amountPaise,
+        taxRateBps: config.chargeTaxBps,
+        label: CHARGE_LABELS[orderType],
+      }
+    : null;
 }
 
 /** What is needed to issue a bill, read before the bill is locked. */
@@ -1189,6 +1211,7 @@ export class BillsService {
     const rate = config.serviceChargeOrderTypes.includes(bill.order_type)
       ? config.serviceChargeBps
       : 0;
+    const extra = chargeFor(config, bill.order_type);
     const amounts = calculateBill({
       lines: lines.map((line) => ({
         id: line.id,
@@ -1203,6 +1226,7 @@ export class BillsService {
       pricesIncludeTax: config.pricesIncludeTax,
       chargeTax: config.chargeTax,
       roundToRupee: config.roundToRupee,
+      extraCharge: extra,
     });
     if (
       billDiscount?.type === 'amount' &&
@@ -1245,6 +1269,14 @@ export class BillsService {
         sgst_paise: amounts.sgstPaise,
         round_off_paise: amounts.roundOffPaise,
         total_paise: amounts.totalPaise,
+        charge_label:
+          amounts.charge.amountPaise > 0 ? (extra?.label ?? null) : null,
+        charge_paise: amounts.charge.amountPaise,
+        charge_tax_bps:
+          amounts.charge.amountPaise > 0 ? (extra?.taxRateBps ?? 0) : 0,
+        charge_taxable_paise: amounts.charge.taxablePaise,
+        charge_cgst_paise: amounts.charge.cgstPaise,
+        charge_sgst_paise: amounts.charge.sgstPaise,
       })
       .where('id', '=', billId)
       .execute();
@@ -1274,6 +1306,20 @@ export class BillsService {
         orderTypes: settings.orderTypes,
         paymentMethods: settings.paymentMethods,
         printAfterPayment: settings.printAfterPayment,
+        charges: {
+          dine_in: 0,
+          takeaway: settings.packagingChargePaise,
+          delivery: settings.deliveryChargePaise,
+        },
+        // A charge that goes with the food is taxed like the food.
+        chargeTaxBps:
+          (
+            await trx
+              .selectFrom('tax_rates')
+              .select('rate_bps')
+              .where('is_default', '=', true)
+              .executeTakeFirst()
+          )?.rate_bps ?? 0,
       };
     });
   }
@@ -1475,6 +1521,19 @@ export class BillsService {
         groups.set(line.tax_rate_bps, group);
       }
     }
+    if (bill.charge_tax && bill.charge_paise > 0) {
+      // The charge is taxed too: it joins the group of its rate.
+      const group = groups.get(bill.charge_tax_bps) ?? {
+        rateBps: bill.charge_tax_bps,
+        taxablePaise: 0,
+        cgstPaise: 0,
+        sgstPaise: 0,
+      };
+      group.taxablePaise += bill.charge_taxable_paise;
+      group.cgstPaise += bill.charge_cgst_paise;
+      group.sgstPaise += bill.charge_sgst_paise;
+      groups.set(bill.charge_tax_bps, group);
+    }
     return {
       id: bill.id,
       outletId: bill.outlet_id,
@@ -1530,6 +1589,14 @@ export class BillsService {
         removed: bill.service_charge_removed,
         removedReason: bill.service_charge_removed_reason,
       },
+      charge:
+        bill.charge_paise > 0
+          ? {
+              label: bill.charge_label ?? 'Charge',
+              amountPaise: bill.charge_paise,
+              taxRateBps: bill.charge_tax_bps,
+            }
+          : null,
       pricesIncludeTax: bill.prices_include_tax,
       chargeTax: bill.charge_tax,
       amounts: {
@@ -1537,6 +1604,7 @@ export class BillsService {
         itemDiscountPaise: bill.item_discount_paise,
         billDiscountPaise: bill.bill_discount_paise,
         serviceChargePaise: bill.service_charge_paise,
+        chargePaise: bill.charge_paise,
         taxablePaise: bill.taxable_paise,
         cgstPaise: bill.cgst_paise,
         sgstPaise: bill.sgst_paise,
