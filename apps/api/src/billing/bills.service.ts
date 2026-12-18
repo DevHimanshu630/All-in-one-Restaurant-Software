@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Selectable, Transaction } from 'kysely';
+import { type Selectable, sql, type Transaction } from 'kysely';
 import type { AuthContext } from '../auth/auth.types.js';
 import { permissionsFor } from '../auth/permissions.js';
 import { ApiException } from '../common/api-error.js';
@@ -9,8 +9,10 @@ import type {
   BillsTable,
   Database,
   OrderChannel,
+  PaymentMethod,
 } from '../database/types.js';
 import { RequestContext } from '../logging/request-context.js';
+import { businessDate } from '../common/business-time.js';
 import { OutletMenuService } from '../menu/outlet-menu.service.js';
 import { OutletAccessService } from '../outlets/outlet-access.service.js';
 import { OutletSettingsService } from '../outlets/outlet-settings.service.js';
@@ -29,7 +31,9 @@ import type {
   DiscountInput,
   UpdateBillInput,
   UpdateLineInput,
+  Seller,
 } from './bills.schemas.js';
+import { financialYear, invoiceNumber } from './invoice-number.js';
 
 type Trx = Transaction<Database>;
 type BillRow = Selectable<BillsTable>;
@@ -61,7 +65,19 @@ interface BillConfig {
   /** The order types the service charge is added to. */
   serviceChargeOrderTypes: OrderChannel[];
   orderTypes: OrderChannel[];
+  paymentMethods: PaymentMethod[];
 }
+
+/** What is needed to issue a bill, read before the bill is locked. */
+export interface IssueContext {
+  config: BillConfig;
+  billPrefix: string;
+  header: string;
+  footer: string;
+}
+
+const pgError = (error: unknown) =>
+  (error ?? {}) as { code?: string; constraint?: string };
 
 interface ModifierSnapshot {
   groupId: string;
@@ -141,6 +157,7 @@ export class BillsService {
       discountLimitBps: this.mayManage(actor)
         ? null
         : CASHIER_DISCOUNT_LIMIT_BPS,
+      paymentMethods: config.paymentMethods,
     };
   }
 
@@ -582,6 +599,182 @@ export class BillsService {
     });
   }
 
+  /**
+   * Issues the bill: gives it its number and fixes everything on it. From
+   * here on it can only be paid, refunded or cancelled. Asking again returns
+   * the same bill, never a second number.
+   */
+  async finalise(actor: AuthContext, billId: string): Promise<Bill> {
+    const header = await this.tenantDb.run((trx) =>
+      this.find(trx, actor, billId),
+    );
+    const context = await this.issueContext(header.outlet_id);
+    return this.issuing(() =>
+      this.tenantDb.run(async (trx) => {
+        const bill = await this.lock(trx, billId);
+        const issued =
+          bill.status === 'draft'
+            ? await this.issue(trx, actor, bill, context)
+            : bill;
+        if (issued.status === 'cancelled') {
+          throw new ApiException(
+            409,
+            'BILL_NOT_EDITABLE',
+            'This bill was cancelled.',
+          );
+        }
+        return this.toBill(trx, issued);
+      }),
+    );
+  }
+
+  async issueContext(outletId: string): Promise<IssueContext> {
+    const [{ settings }, config] = await Promise.all([
+      this.outletSettings.getSettings(outletId),
+      this.config(outletId),
+    ]);
+    return {
+      config,
+      billPrefix: settings.billPrefix,
+      header: settings.billHeader,
+      footer: settings.billFooter,
+    };
+  }
+
+  /** Turns the errors of issuing into words. */
+  async issuing<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (
+        pgError(error).code === '23505' &&
+        pgError(error).constraint === 'bills_tenant_invoice_number_key'
+      ) {
+        throw new ApiException(
+          409,
+          'BILL_PREFIX_CLASH',
+          "Another outlet of this restaurant uses the same bill number prefix. Change this outlet's prefix in its settings, then try again.",
+        );
+      }
+      if (error instanceof RangeError) {
+        throw new ApiException(
+          409,
+          'BILL_NUMBERS_USED_UP',
+          'This outlet has used all its bill numbers for this year. Choose a shorter bill number prefix in its settings.',
+        );
+      }
+      throw error;
+    }
+  }
+
+  lock(trx: Trx, billId: string): Promise<BillRow> {
+    return trx
+      .selectFrom('bills')
+      .selectAll()
+      .where('id', '=', billId)
+      .forUpdate()
+      .executeTakeFirstOrThrow();
+  }
+
+  /** Issues a draft that the caller has locked. */
+  async issue(
+    trx: Trx,
+    actor: AuthContext,
+    bill: BillRow,
+    context: IssueContext,
+  ): Promise<BillRow> {
+    const amounts = await this.recalculate(trx, bill.id, context.config);
+    const active = await trx
+      .selectFrom('bill_lines')
+      .select('id')
+      .where('bill_id', '=', bill.id)
+      .where('status', '=', 'active')
+      .limit(1)
+      .executeTakeFirst();
+    if (!active) {
+      throw new ApiException(
+        409,
+        'BILL_EMPTY',
+        'Add an item to the bill first.',
+      );
+    }
+    const outlet = await trx
+      .selectFrom('outlets')
+      .selectAll()
+      .where('id', '=', bill.outlet_id)
+      .executeTakeFirstOrThrow();
+    const tenant = await trx
+      .selectFrom('tenants')
+      .select(['name', 'legal_name'])
+      .executeTakeFirstOrThrow();
+    const now = new Date();
+    const day = businessDate(now, outlet.timezone, outlet.business_day_start);
+    const fy = financialYear(day);
+    // Takes the next number. The row is locked until this bill is saved, so
+    // two tills never get the same one and no number is skipped.
+    const sequence = await trx
+      .insertInto('invoice_sequences')
+      .values({
+        tenant_id: actor.tenantId,
+        outlet_id: outlet.id,
+        fy,
+        last_seq: 1,
+      })
+      .onConflict((oc) =>
+        oc.columns(['outlet_id', 'fy']).doUpdateSet({
+          last_seq: sql<number>`invoice_sequences.last_seq + 1`,
+        }),
+      )
+      .returning('last_seq')
+      .executeTakeFirstOrThrow();
+    const number = invoiceNumber(context.billPrefix, fy, sequence.last_seq);
+    const seller: Seller = {
+      restaurantName: tenant.name,
+      legalName: tenant.legal_name,
+      outletName: outlet.name,
+      addressLines: [
+        [outlet.address_line1, outlet.address_line2].filter(Boolean).join(', '),
+        [outlet.area, outlet.city, outlet.pin_code].filter(Boolean).join(', '),
+      ].filter((line) => line !== ''),
+      stateCode: outlet.state_code,
+      phone: outlet.phone,
+      gstin: outlet.gstin,
+      fssaiNumber: outlet.fssai_number,
+      header: context.header,
+      footer: context.footer,
+    };
+    const issued = await trx
+      .updateTable('bills')
+      .set({
+        // Nothing to collect on a bill that comes to zero.
+        status: amounts.totalPaise === 0 ? 'paid' : 'finalised',
+        invoice_number: number,
+        invoice_fy: fy,
+        invoice_seq: sequence.last_seq,
+        // Only a regular GST taxpayer issues a tax invoice.
+        document_type:
+          outlet.gst_type === 'regular'
+            ? 'tax_invoice'
+            : outlet.gst_type === 'composition'
+              ? 'bill_of_supply'
+              : 'bill',
+        seller: JSON.stringify(seller),
+        business_date: day,
+        finalised_at: now,
+        finalised_by: actor.userId,
+      })
+      .where('id', '=', bill.id)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    await this.audit(trx, actor, 'bill.issued', {
+      billId: bill.id,
+      outletId: outlet.id,
+      invoiceNumber: number,
+      totalPaise: amounts.totalPaise,
+    });
+    return issued;
+  }
+
   // --- Helpers ---------------------------------------------------------------
 
   /**
@@ -794,6 +987,7 @@ export class BillsService {
         serviceChargeBps: Math.round(settings.serviceChargePercent * 100),
         serviceChargeOrderTypes: settings.serviceChargeOrderTypes,
         orderTypes: settings.orderTypes,
+        paymentMethods: settings.paymentMethods,
       };
     });
   }
@@ -816,11 +1010,7 @@ export class BillsService {
   }
 
   /** A bill the person may work with: in their restaurant and at an outlet they are assigned to. */
-  private async find(
-    trx: Trx,
-    actor: AuthContext,
-    billId: string,
-  ): Promise<BillRow> {
+  async find(trx: Trx, actor: AuthContext, billId: string): Promise<BillRow> {
     const bill = await trx
       .selectFrom('bills')
       .selectAll()
@@ -850,6 +1040,21 @@ export class BillsService {
   }
 
   async toBill(trx: Trx, bill: BillRow): Promise<Bill> {
+    const payments = await trx
+      .selectFrom('payments')
+      .innerJoin('users', 'users.id', 'payments.created_by')
+      .selectAll('payments')
+      .select('users.name as created_by_name')
+      .where('payments.bill_id', '=', bill.id)
+      .orderBy('payments.created_at')
+      .execute();
+    const issuer = bill.finalised_by
+      ? await trx
+          .selectFrom('users')
+          .select('name')
+          .where('id', '=', bill.finalised_by)
+          .executeTakeFirst()
+      : undefined;
     const [lines, creator] = await Promise.all([
       trx
         .selectFrom('bill_lines')
@@ -958,6 +1163,23 @@ export class BillsService {
       },
       taxGroups: [...groups.values()].sort((a, b) => a.rateBps - b.rateBps),
       invoiceNumber: bill.invoice_number,
+      documentType: bill.document_type,
+      seller: (bill.seller as Seller | null) ?? null,
+      businessDate: bill.business_date,
+      issuedAt: bill.finalised_at?.toISOString() ?? null,
+      issuedByName: issuer?.name ?? null,
+      payments: payments.map((payment) => ({
+        id: payment.id,
+        method: payment.method,
+        amountPaise: payment.amount_paise,
+        tenderedPaise: payment.tendered_paise,
+        changePaise: payment.change_paise,
+        reference: payment.reference,
+        cardLast4: payment.card_last4,
+        createdAt: payment.created_at.toISOString(),
+        createdByName: payment.created_by_name,
+      })),
+      cancelReason: bill.cancel_reason,
       createdAt: bill.created_at.toISOString(),
       createdByName: creator?.name ?? '',
     };

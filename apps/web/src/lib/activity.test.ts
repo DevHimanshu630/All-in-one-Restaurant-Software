@@ -65,6 +65,23 @@ describe("describeActivity", () => {
     expect(describeActivity(entry("bill.cancelled", { totalPaise: 0, reason: "Empty bill" }), nameOf).title).toBe("Cancelled a bill");
   });
 
+  it("puts payments and the cash register in words", () => {
+    const at = { outletName: "Andheri" };
+    expect(describeActivity(entry("bill.issued", { ...at, invoiceNumber: "AND-2627-000012", totalPaise: 41000 }), nameOf).title).toBe("Issued bill AND-2627-000012 for ₹410.00 at Andheri");
+    expect(describeActivity(entry("bill.payment_recorded", { ...at, invoiceNumber: "AND-2627-000012", method: "upi", amountPaise: 41000, reference: "4345", paidInFull: true }), nameOf)).toEqual({
+      title: "Took ₹410.00 by UPI for bill AND-2627-000012 at Andheri",
+      detail: "Paid in full · Reference: 4345",
+      tone: "success",
+    });
+    expect(describeActivity(entry("cash.taken_out", { ...at, amountPaise: 12000, reason: "Milk supplier" }), nameOf)).toMatchObject({ title: "Took ₹120.00 out of the cash drawer at Andheri", detail: "Reason: Milk supplier" });
+    expect(describeActivity(entry("cash.register_closed", { ...at, expectedPaise: 251900, countedPaise: 251400, differencePaise: -500, note: "Coins" }), nameOf)).toEqual({
+      title: "Closed the cash register at Andheri",
+      detail: "Counted ₹2,514.00, expected ₹2,519.00: ₹5.00 short · Note: Coins",
+      tone: "danger",
+    });
+    expect(describeActivity(entry("cash.register_closed", { expectedPaise: 100, countedPaise: 100, differencePaise: 0 }), nameOf)).toMatchObject({ detail: "Counted ₹1.00, expected ₹1.00: matches", tone: "success" });
+  });
+
   it("shows an action it does not know as it is stored", () => {
     expect(describeActivity(entry("billing.refunded"), nameOf).title).toBe("billing.refunded");
   });

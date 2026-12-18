@@ -55,8 +55,10 @@ const billPrefix = z
   .string()
   .trim()
   .toUpperCase()
-  .regex(/^[A-Z0-9/-]{1,10}$/, {
-    error: 'Use 1 to 10 letters, digits, "-" or "/".',
+  // Short, because GST allows only 16 characters in an invoice number and
+  // the financial year and the running number need the rest.
+  .regex(/^[A-Z0-9]{1,5}$/, {
+    error: 'Use 1 to 5 letters or digits.',
   });
 
 export const sharedSettingsSchema = z.object(sharedShape);

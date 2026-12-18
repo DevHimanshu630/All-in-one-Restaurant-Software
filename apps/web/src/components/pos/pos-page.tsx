@@ -1,6 +1,7 @@
 "use client";
 
-import { Plus, Search, ShoppingBag, X } from "lucide-react";
+import { Plus, Search, ShoppingBag, Wallet, X } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FoodMark } from "@/components/menu/food-mark";
 import { RequirePermission } from "@/components/session/require-permission";
@@ -15,10 +16,13 @@ import {
   type BillSummary,
   billTitle,
   cancelBill,
+  finaliseBill,
   createBill,
   getBill,
   getBillingSetup,
   listOpenBills,
+  payBill,
+  type PaymentInput,
   needsChoices,
   priceLabel,
   removeBillLine,
@@ -36,6 +40,7 @@ import { CHANNEL_LABELS, getOutletMenu, type OutletMenu, type OutletMenuItem } f
 import { CustomerDialog, DiscountDialog, ReasonDialog } from "./bill-dialogs";
 import { BillPanel } from "./bill-panel";
 import { type Chosen, ItemChooser } from "./item-chooser";
+import { PaymentDialog } from "./payment-dialog";
 
 const CANCEL_REASONS = ["Guest left", "Wrong order", "Duplicate bill", "Test bill"];
 const VOID_REASONS = ["Guest changed mind", "Wrong item", "Not available", "Complaint"];
@@ -49,6 +54,7 @@ type Asking =
   | { kind: "reduce"; line: BillLine; quantity: number }
   | { kind: "service" }
   | { kind: "customer" }
+  | { kind: "pay"; title: string; duePaise: number; paidPaise: number }
   | { kind: "cancel" };
 
 const billKey = (outletId: string) => `rms.pos.bill.${outletId}`;
@@ -125,8 +131,8 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
 
   const setBill = useCallback(
     (next: Bill | undefined) => {
-      // A cancelled bill is finished with: the screen goes back to a new bill.
-      const open = next && next.status !== "cancelled" ? next : undefined;
+      // A cancelled or fully paid bill is finished with: the screen goes back to a new bill.
+      const open = next && next.status !== "cancelled" && next.status !== "paid" ? next : undefined;
       current.current = open;
       setBillState(open);
       try {
@@ -154,7 +160,7 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
         } catch {
           remembered = null;
         }
-        const resume = open.find((b) => b.id === remembered && b.status === "draft");
+        const resume = open.find((b) => b.id === remembered);
         const resumed = resume ? await getBill(resume.id, controller.signal).catch(() => undefined) : undefined;
         if (controller.signal.aborted) return;
         setSetup(loadedSetup);
@@ -264,8 +270,20 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
       return addBillLine(target.id, { itemId: item.id, variantId: chosen?.variantId, modifiers: chosen?.modifiers, quantity: chosen?.quantity });
     });
 
+  /** Records one part of the payment. Rejects with the error, so the payment window can show it. */
+  const pay = (input: PaymentInput) =>
+    new Promise<Bill>((resolve, reject) => {
+      void run(async (now) => {
+        if (!now) throw new Error("no bill");
+        const paid = await payBill(now.id, input);
+        resolve(paid);
+        return paid;
+      }, true).then((error) => error && reject(error as Error));
+    });
+
   function pick(item: OutletMenuItem) {
     if (!item.available) return;
+    if (bill && bill.status !== "draft") return setNotice("This bill has been issued, so items cannot be added to it. Take its payment, or start a new bill.");
     if (needsChoices(item)) setAsking({ kind: "choose", item });
     else void addItem(item);
   }
@@ -321,7 +339,7 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
     if (line.sentToKitchen && quantity < line.quantity) return setAsking({ kind: "reduce", line, quantity });
     void run((now) => (now ? updateBillLine(now.id, line.id, { quantity }) : Promise.resolve(now)));
   };
-  const drafts = bills.filter((b) => b.status === "draft");
+  const drafts = bills;
   const units = bill ? unitsOn(bill) : 0;
   const quiet = (work: (now: Bill) => Promise<Bill | undefined>) => run((now) => (now ? work(now) : Promise.resolve(now)), true);
   const chipClass = (on: boolean) =>
@@ -344,10 +362,18 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
               className={cn("flex h-10 shrink-0 items-center gap-2 rounded-control border px-3.5 text-sm focus-visible:outline-2 focus-visible:outline-brand", summary.id === bill?.id ? "border-brand bg-brand-soft text-brand-strong" : "border-line bg-surface text-ink hover:bg-canvas")}
             >
               <span className="max-w-32 truncate font-medium">{billTitle(summary)}</span>
-              <span className="tabular-nums text-muted">{formatInr(summary.totalPaise, { trim: true })}</span>
+              {summary.status === "draft" ? (
+                <span className="tabular-nums text-muted">{formatInr(summary.totalPaise, { trim: true })}</span>
+              ) : (
+                <span className="rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium tabular-nums text-warning">Due {formatInr(summary.duePaise, { trim: true })}</span>
+              )}
             </button>
           ))}
           {drafts.length === 0 && <p className="truncate text-sm text-muted">No open bills at {outletName}</p>}
+          <Link href="/pos/cash-register" className="ml-auto flex h-10 shrink-0 items-center gap-1.5 rounded-control border border-line bg-surface px-3.5 text-sm font-medium text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand">
+            <Wallet aria-hidden className="size-4 text-muted" />
+            Cash register
+          </Link>
         </div>
 
         <div className="space-y-3 px-4 pt-4 lg:px-6">
@@ -461,6 +487,12 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
           onServiceCharge={(apply) => (apply ? void run((now) => (now ? setBillServiceCharge(now.id, true) : Promise.resolve(now))) : setAsking({ kind: "service" }))}
           onCustomer={() => setAsking({ kind: "customer" })}
           onCancel={cancel}
+          onPay={() => {
+            if (!bill) return;
+            // Nothing to collect: the bill is issued and closed in one step.
+            if (bill.amounts.duePaise === 0) void run((now) => (now ? finaliseBill(now.id) : Promise.resolve(now)));
+            else setAsking({ kind: "pay", title: billTitle(bill), duePaise: bill.amounts.duePaise, paidPaise: bill.amounts.paidPaise });
+          }}
           onBack={() => setShowBill(false)}
         />
       </aside>
@@ -551,6 +583,23 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
             const failed = await quiet((now) => cancelBill(now.id, reason));
             if (!failed) setShowBill(false);
             return failed;
+          }}
+        />
+      )}
+      {asking?.kind === "pay" && (
+        <PaymentDialog
+          title={asking.title}
+          duePaise={asking.duePaise}
+          paidPaise={asking.paidPaise}
+          methods={setup.paymentMethods}
+          outletId={outletId}
+          pay={pay}
+          onClose={() => setAsking(undefined)}
+          onDone={() => {
+            setAsking(undefined);
+            setShowBill(false);
+            setDraftTable("");
+            setNewOrderType(undefined);
           }}
         />
       )}

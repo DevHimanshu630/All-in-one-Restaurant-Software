@@ -383,13 +383,13 @@ describe('Outlet settings and opening hours (e2e)', () => {
     it('changes one outlet without changing another', async () => {
       const res = await send('patch', `/outlets/${secondId}/settings`, {
         orderTypes: ['delivery', 'dine_in', 'delivery'],
-        billPrefix: 'and-25',
+        billPrefix: 'and25',
         serviceChargePercent: 7.5,
       });
       expect(res.status).toBe(200);
       expect(res.body.settings).toMatchObject({
         orderTypes: ['dine_in', 'delivery'],
-        billPrefix: 'AND-25',
+        billPrefix: 'AND25',
         serviceChargePercent: 7.5,
       });
       expect(res.body.overridden.sort()).toEqual([
@@ -405,7 +405,7 @@ describe('Outlet settings and opening hours (e2e)', () => {
       });
       const [entry] = await auditOf(owner.tenantId, 'outlet.settings_updated');
       expect(entry.changes.serviceChargePercent).toEqual({ from: 0, to: 7.5 });
-      expect(entry.changes.billPrefix).toEqual({ from: 'AND', to: 'AND-25' });
+      expect(entry.changes.billPrefix).toEqual({ from: 'AND', to: 'AND25' });
     });
 
     it('uses the restaurant default where an outlet has no value of its own', async () => {

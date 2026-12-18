@@ -30,6 +30,8 @@ import {
   cancelBillSchema,
   createBillSchema,
   type DiscountInput,
+  type PaymentInput,
+  paymentSchema,
   discountSchema,
   lineIdSchema,
   type RemoveLineInput,
@@ -42,6 +44,7 @@ import {
   updateLineSchema,
 } from './bills.schemas.js';
 import { BillsService } from './bills.service.js';
+import { PaymentsService } from './payments.service.js';
 
 const INVALID = {
   status: 400,
@@ -125,7 +128,10 @@ export class OutletBillsController {
 @ApiResponse(FORBIDDEN)
 @ApiResponse(MISSING)
 export class BillsController {
-  constructor(private readonly bills: BillsService) {}
+  constructor(
+    private readonly bills: BillsService,
+    private readonly payments: PaymentsService,
+  ) {}
 
   @Get()
   @ApiOperation({
@@ -262,6 +268,50 @@ export class BillsController {
     @Body({ schema: serviceChargeSchema }) body: ServiceChargeInput,
   ): Promise<Bill> {
     return this.bills.setServiceCharge(auth, id, body.apply, body.reason);
+  }
+
+  @Post('finalise')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Issue the bill',
+    description:
+      "Gives the bill its number (prefix, financial year, running number: `BAN-2627-000123`) and fixes its items, amounts and the seller's details. A regular GST outlet issues a tax invoice, a composition outlet a bill of supply, an unregistered outlet a plain bill. Asking again returns the same bill; it never takes a second number.",
+  })
+  @ApiResponse(BILL)
+  @ApiResponse({
+    status: 409,
+    description:
+      'The bill has no items, was cancelled, or its number cannot be made (prefix clash).',
+    standardSchema: apiErrorSchema,
+  })
+  finalise(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: billIdSchema }) id: string,
+  ): Promise<Bill> {
+    return this.bills.finalise(auth, id);
+  }
+
+  @Post('payments')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Record a payment on a bill',
+    description:
+      'One part of the payment: cash, card or UPI. A draft is issued first, in the same step. Cash: send `tenderedPaise`; what is over the amount due comes back as `changePaise`, and the cash register must be open. Card or UPI: send `amountPaise`, at most what is still due. The bill is `partially_paid` until the parts add up, then `paid`. Send a new `idempotencyKey` (UUID) for each attempt: the same key never records a second payment.',
+  })
+  @ApiResponse(BILL)
+  @ApiResponse(INVALID)
+  @ApiResponse({
+    status: 409,
+    description:
+      'The bill is already paid or cancelled, or the cash register is closed (`CASH_REGISTER_CLOSED`).',
+    standardSchema: apiErrorSchema,
+  })
+  pay(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: billIdSchema }) id: string,
+    @Body({ schema: paymentSchema }) body: PaymentInput,
+  ): Promise<Bill> {
+    return this.payments.pay(auth, id, body);
   }
 
   @Post('cancel')
