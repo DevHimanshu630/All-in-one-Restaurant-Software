@@ -221,20 +221,40 @@ export const orderItemSchema = z.object({
   amountPaise: z.number().int(),
 });
 
+const kotStatusSchema = z.enum([
+  'new',
+  'accepted',
+  'preparing',
+  'ready',
+  'served',
+  'cancelled',
+]);
+
 export const kotSchema = z.object({
   id: z.uuid(),
+  /** 1, 2, 3… within the order. */
   number: z.number().int(),
+  /** The ticket number of the day at the outlet, as the kitchen says it. */
+  dayNumber: z.number().int(),
   /** `new`: items to prepare. `cancel`: items the kitchen must not prepare any more. */
   kind: z.enum(['new', 'cancel']),
+  /** How far the kitchen has got with it. */
+  status: kotStatusSchema,
+  printCount: z.number().int(),
   reason: z.string().nullable(),
   createdAt: z.iso.datetime(),
   createdByName: z.string(),
   items: z.array(
     z.object({
+      id: z.uuid(),
       name: z.string(),
       detail: z.string().nullable(),
       note: z.string().nullable(),
       quantity: z.number().int(),
+      cancelledQuantity: z.number().int(),
+      status: kotStatusSchema,
+      /** The kitchen station that cooks it. */
+      station: z.string().nullable(),
     }),
   ),
 });

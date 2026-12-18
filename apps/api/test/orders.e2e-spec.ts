@@ -6,6 +6,7 @@ import type { App } from 'supertest/types.js';
 import { AuditModule } from '../src/audit/audit.module.js';
 import { AuthModule } from '../src/auth/auth.module.js';
 import { CacheModule } from '../src/cache/cache.module.js';
+import { RealtimeModule } from '../src/realtime/realtime.module.js';
 import { ConfigModule } from '../src/config/config.module.js';
 import { configureApp, initApp } from '../src/configure-app.js';
 import { DatabaseModule } from '../src/database/database.module.js';
@@ -120,6 +121,7 @@ describe('Orders (e2e)', () => {
         ConfigModule,
         DatabaseModule,
         CacheModule,
+        RealtimeModule,
         MailModule,
         AuthModule,
         StaffModule,
@@ -590,11 +592,14 @@ describe('Orders (e2e)', () => {
       expect(res.status).toBe(200);
       expect(res.body.status).toBe('confirmed');
       expect(res.body.unsentCount).toBe(0);
-      expect(res.body.kots).toEqual([
+      expect(res.body.kots).toMatchObject([
         {
           id: expect.any(String),
           number: 1,
+          dayNumber: 1,
           kind: 'new',
+          status: 'new',
+          printCount: 0,
           reason: null,
           createdAt: expect.any(String),
           createdByName: 'Staff waiter',
@@ -604,6 +609,9 @@ describe('Orders (e2e)', () => {
               detail: null,
               note: 'Less sugar',
               quantity: 2,
+              status: 'new',
+              cancelledQuantity: 0,
+              station: 'Main kitchen',
             },
             {
               name: 'Paneer butter masala',
@@ -669,7 +677,7 @@ describe('Orders (e2e)', () => {
         [3, false],
       ]);
       const sent = await sendToKitchen(o.id);
-      expect(sent.body.kots[2].items).toEqual([
+      expect(sent.body.kots[2].items).toMatchObject([
         { name: 'Masala tea', detail: null, note: 'Less sugar', quantity: 3 },
       ]);
     });
@@ -725,7 +733,7 @@ describe('Orders (e2e)', () => {
       expect(gone.body.items).toHaveLength(5);
       expect(gone.body.itemCount).toBe(6);
       // The first ticket was never edited.
-      expect(gone.body.kots[0].items[0]).toEqual({
+      expect(gone.body.kots[0].items[0]).toMatchObject({
         name: 'Masala tea',
         detail: null,
         note: 'Less sugar',
@@ -831,17 +839,21 @@ describe('Orders (e2e)', () => {
         items: [{ itemId: cake }],
       });
       const res = await sendToKitchen(o.id);
-      expect(res.body.status).toBe('confirmed');
+      // The tea is ready and waiting, the cake has only just been asked for.
+      expect(res.body.status).toBe('preparing');
+      expect(res.body.kots.map((k: any) => k.status)).toEqual(['ready', 'new']);
     });
 
-    it('never marks a takeaway order served', async () => {
+    it('lets a takeaway order be marked handed over, or completed straight from ready', async () => {
       const o = (
         await take({ orderType: 'takeaway', items: [{ itemId: tea }] })
       ).body;
       await sendToKitchen(o.id);
       await status(o.id, 'ready');
       const res = await status(o.id, 'served');
-      expect(res.status).toBe(409);
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('served');
+      expect(res.body.kots[0].status).toBe('served');
     });
 
     it('marks an order urgent and puts it first', async () => {
@@ -1354,9 +1366,13 @@ describe('Orders (e2e)', () => {
       expect(res.body.amounts.grossPaise).toBe(18000);
       expect(res.body.guests).toBe(5);
       // As far along as its least finished part.
-      expect(res.body.status).toBe('confirmed');
-      // No new ticket was made.
-      expect(res.body.kots).toHaveLength(1);
+      // One table's food is ready, the other's has just been asked for.
+      expect(res.body.status).toBe('preparing');
+      // No new ticket was made: the two that existed are now on this order.
+      expect(res.body.kots.map((k: any) => [k.number, k.status])).toEqual([
+        [1, 'ready'],
+        [2, 'new'],
+      ]);
       expect(
         res.body.events.find((e: any) => e.type === 'merged_in'),
       ).toMatchObject({
@@ -1369,7 +1385,8 @@ describe('Orders (e2e)', () => {
         mergedInto: { id: a.id, number: a.number },
         items: [],
       });
-      expect(source.kots).toHaveLength(1);
+      // Its ticket went with its food.
+      expect(source.kots).toHaveLength(0);
       const closed = await send('post', `/orders/${b.id}/items`, waiter, {
         items: [{ itemId: tea }],
       });

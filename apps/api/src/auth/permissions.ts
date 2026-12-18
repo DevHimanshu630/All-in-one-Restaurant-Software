@@ -54,9 +54,162 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   kitchen: ['kitchen.use', 'menu.availability'],
 };
 
+/** The built-in permissions of a role, before the owner changes anything. */
 export function permissionsFor(role: UserRole): readonly Permission[] {
   return ROLE_PERMISSIONS[role];
 }
+
+/**
+ * Permissions that stay with the owner: the business itself (its legal
+ * identity, its outlets) and the subscription that pays for the software.
+ */
+export const OWNER_ONLY: readonly Permission[] = [
+  'business.manage',
+  'subscription.manage',
+];
+
+/** The roles whose permissions an owner can change. The owner role always has everything. */
+export const EDITABLE_ROLES = [
+  'manager',
+  'cashier',
+  'waiter',
+  'kitchen',
+] as const;
+export type EditableRole = (typeof EDITABLE_ROLES)[number];
+
+/**
+ * What a role may do in one restaurant: the set its owner saved, or the
+ * built-in set when nothing was saved. Names that no longer exist are dropped.
+ */
+export function effectivePermissions(
+  role: UserRole,
+  stored: unknown,
+): Permission[] {
+  if (role === 'owner' || !Array.isArray(stored)) {
+    return [...ROLE_PERMISSIONS[role]];
+  }
+  return PERMISSIONS.filter(
+    (permission) =>
+      stored.includes(permission) && !OWNER_ONLY.includes(permission),
+  );
+}
+
+/** The permissions as an owner reads them, grouped by the part of the software they belong to. */
+export const PERMISSION_GROUPS: {
+  name: string;
+  permissions: { key: Permission; label: string; description: string }[];
+}[] = [
+  {
+    name: 'Orders',
+    permissions: [
+      {
+        key: 'orders.manage',
+        label: 'Take orders',
+        description:
+          'Start orders, add items, send them to the kitchen and mark food served.',
+      },
+      {
+        key: 'orders.override',
+        label: 'Cancel after the kitchen has started',
+        description:
+          'Cancel or reduce items that were sent to the kitchen, cancel an order in progress, merge and split orders.',
+      },
+    ],
+  },
+  {
+    name: 'Billing',
+    permissions: [
+      {
+        key: 'billing.use',
+        label: 'Make bills and take payments',
+        description:
+          'Use the billing screen, take payments, print receipts and run the cash register.',
+      },
+      {
+        key: 'billing.manage',
+        label: 'Refunds and large discounts',
+        description:
+          'Refund a bill, cancel an issued bill and give a discount above 10%.',
+      },
+    ],
+  },
+  {
+    name: 'Kitchen',
+    permissions: [
+      {
+        key: 'kitchen.use',
+        label: 'Use the kitchen screen',
+        description:
+          'See kitchen tickets, mark them accepted, preparing and ready, and see kitchen history.',
+      },
+    ],
+  },
+  {
+    name: 'Menu',
+    permissions: [
+      {
+        key: 'menu.manage',
+        label: 'Edit the menu',
+        description:
+          'Add and change categories, items, sizes, add-ons and prices.',
+      },
+      {
+        key: 'menu.availability',
+        label: 'Mark items as run out',
+        description:
+          'Switch an item off for today when it runs out, and back on.',
+      },
+    ],
+  },
+  {
+    name: 'Management',
+    permissions: [
+      {
+        key: 'dashboard.view',
+        label: 'See the dashboard',
+        description: 'Open the home dashboard of the outlets they work at.',
+      },
+      {
+        key: 'reports.view',
+        label: 'See reports',
+        description: 'Sales, bill history of every cashier and kitchen timing.',
+      },
+      {
+        key: 'staff.manage',
+        label: 'Manage staff',
+        description:
+          'Add staff, reset their passwords and choose their outlets.',
+      },
+      {
+        key: 'restaurant.manage',
+        label: 'Manage outlets',
+        description:
+          'Outlet details, opening hours, settings, tables, printers and kitchen stations.',
+      },
+      {
+        key: 'audit.view',
+        label: 'See the activity log',
+        description: 'Who signed in and who changed what.',
+      },
+    ],
+  },
+  {
+    name: 'Owner only',
+    permissions: [
+      {
+        key: 'business.manage',
+        label: 'Manage the business',
+        description:
+          'Legal and tax details, adding and closing outlets, and what staff roles may do.',
+      },
+      {
+        key: 'subscription.manage',
+        label: 'Manage the subscription',
+        description: 'The plan and its payments.',
+      },
+    ],
+  },
+];
 
 export const ROLES: readonly UserRole[] = [
   'owner',

@@ -316,6 +316,7 @@ describe('Menu: what each outlet sells (e2e)', () => {
               userId: ownerUserId,
               tenantId: owner.tenantId,
               role: 'owner',
+              permissions: [],
               sessionId: 's',
               mustChangePassword: false,
             },
@@ -674,6 +675,7 @@ describe('Menu: what each outlet sells (e2e)', () => {
         userId: ownerUserId,
         tenantId: owner.tenantId,
         role: 'owner' as const,
+        permissions: [],
         sessionId: 's',
         mustChangePassword: false,
       };

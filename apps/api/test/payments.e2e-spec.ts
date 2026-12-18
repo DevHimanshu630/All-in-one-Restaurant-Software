@@ -6,6 +6,7 @@ import type { App } from 'supertest/types.js';
 import { AuditModule } from '../src/audit/audit.module.js';
 import { AuthModule } from '../src/auth/auth.module.js';
 import { CacheModule } from '../src/cache/cache.module.js';
+import { RealtimeModule } from '../src/realtime/realtime.module.js';
 import { ConfigModule } from '../src/config/config.module.js';
 import { configureApp, initApp } from '../src/configure-app.js';
 import { DatabaseModule } from '../src/database/database.module.js';
@@ -116,6 +117,7 @@ describe('Billing: invoices, payments and the cash register (e2e)', () => {
         ConfigModule,
         DatabaseModule,
         CacheModule,
+        RealtimeModule,
         MailModule,
         AuthModule,
         StaffModule,

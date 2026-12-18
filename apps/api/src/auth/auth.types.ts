@@ -1,5 +1,6 @@
 import type { Request } from 'express';
 import type { UserRole } from '../database/types.js';
+import type { Permission } from './permissions.js';
 
 /** Who is making the current request. Set by the session middleware. */
 export interface AuthContext {
@@ -7,6 +8,8 @@ export interface AuthContext {
   tenantId: string;
   sessionId: string;
   role: UserRole;
+  /** What the role may do in this restaurant, as its owner has set it. */
+  permissions: readonly Permission[];
   /** True until a staff member replaces their temporary password. */
   mustChangePassword: boolean;
 }

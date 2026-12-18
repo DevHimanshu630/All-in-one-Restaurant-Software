@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { type Selectable, sql, type Transaction } from 'kysely';
 import type { AuthContext } from '../auth/auth.types.js';
-import { permissionsFor } from '../auth/permissions.js';
 import { calculateBill } from '../billing/bill-calc.js';
 import {
   type BillConfig,
@@ -26,8 +25,10 @@ import type {
   OrderStatus,
   OrdersTable,
 } from '../database/types.js';
+import { orderProgress, TicketsService } from '../kitchen/tickets.service.js';
 import { OutletMenuService } from '../menu/outlet-menu.service.js';
 import { OutletAccessService } from '../outlets/outlet-access.service.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 import type {
   CreateOrderInput,
   Order,
@@ -95,6 +96,8 @@ export class OrdersService {
     private readonly outletAccess: OutletAccessService,
     private readonly outletMenu: OutletMenuService,
     private readonly bills: BillsService,
+    private readonly tickets: TicketsService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   async create(
@@ -177,6 +180,11 @@ export class OrdersService {
       });
       if (lines.length > 0) await this.insertItems(trx, actor, order.id, lines);
       return order.id;
+    });
+    this.realtime.announce(actor.tenantId, outletId, {
+      topic: 'order',
+      action: 'created',
+      orderId: id,
     });
     return this.get(actor, id);
   }
@@ -460,21 +468,19 @@ export class OrdersService {
           'There is nothing new to send to the kitchen.',
         );
       }
-      const kot = await this.ticket(trx, actor, order, 'new', null);
-      await trx
-        .insertInto('kot_items')
-        .values(
-          fresh.map((item) => ({
-            tenant_id: actor.tenantId,
-            kot_id: kot.id,
-            order_item_id: item.id,
-            name: item.name,
-            detail: itemDetail(item),
-            note: item.note,
-            quantity: item.quantity,
-          })),
-        )
-        .execute();
+      const kot = await this.tickets.send(
+        trx,
+        actor,
+        order,
+        fresh.map((item) => ({
+          id: item.id,
+          item_id: item.item_id,
+          name: item.name,
+          detail: itemDetail(item),
+          note: item.note,
+          quantity: item.quantity,
+        })),
+      );
       await trx
         .updateTable('order_items')
         .set({ kot_id: kot.id, sent_at: sql<Date>`now()` })
@@ -489,7 +495,7 @@ export class OrdersService {
         await this.setStatus(trx, actor, order, 'confirmed');
       }
       await this.event(trx, actor, orderId, 'sent_to_kitchen', {
-        ticket: kot.number,
+        ticket: kot.seq,
         items: fresh.map((item) => ({
           name: item.name,
           quantity: item.quantity,
@@ -508,10 +514,10 @@ export class OrdersService {
       if (order.status === status) return;
       const allowed = NEXT[order.status] ?? [];
       const dineIn = order.order_type === 'dine_in';
-      // Food eaten here is served before the order is done; food taken away is handed over when ready.
+      // Food eaten here is served before the order is done. Food taken away
+      // may be marked handed over ("served"), or completed straight from ready.
       const ok =
         allowed.includes(status) &&
-        !(status === 'served' && !dineIn) &&
         !(status === 'completed' && order.status === 'ready' && dineIn);
       if (!ok) {
         throw new ApiException(
@@ -522,6 +528,8 @@ export class OrdersService {
       }
       if (status === 'completed') await this.assertSettled(trx, order);
       await this.setStatus(trx, actor, order, status);
+      // The kitchen's tickets follow, so none is left open behind the order.
+      await this.tickets.follow(trx, actor, orderId, status);
     });
   }
 
@@ -870,6 +878,9 @@ export class OrdersService {
             .set({ status: 'merged', merged_into: targetId })
             .where('id', '=', source.id)
             .execute();
+          // The kitchen keeps cooking: its tickets now belong to the merged order.
+          await this.tickets.moveToOrder(trx, [source.id], targetId);
+          this.announce(actor, { ...source, status: 'merged' });
           const list = moved
             .filter((item) => item.status === 'active')
             .map((item) => ({ name: item.name, quantity: item.quantity }));
@@ -1208,6 +1219,8 @@ export class OrdersService {
         .selectAll()
         .where('id', '=', orderId)
         .executeTakeFirstOrThrow();
+      fresh = await this.followKitchen(trx, actor, fresh);
+      this.announce(actor, fresh);
       if (
         options.items &&
         fresh.bill_id &&
@@ -1240,6 +1253,19 @@ export class OrdersService {
     });
   }
 
+  /** Tells the outlet's open screens that an order changed. */
+  announce(
+    actor: AuthContext,
+    order: Pick<OrderRow, 'id' | 'outlet_id' | 'status'>,
+  ): void {
+    this.realtime.announce(actor.tenantId, order.outlet_id, {
+      topic: 'order',
+      action: 'changed',
+      orderId: order.id,
+      status: order.status,
+    });
+  }
+
   lock(trx: Trx, orderId: string): Promise<OrderRow> {
     return trx
       .selectFrom('orders')
@@ -1260,7 +1286,7 @@ export class OrdersService {
   }
 
   mayOverride(actor: AuthContext): boolean {
-    return permissionsFor(actor.role).includes('orders.override');
+    return actor.permissions.includes('orders.override');
   }
 
   assertOverride(actor: AuthContext, message: string): void {
@@ -1321,7 +1347,7 @@ export class OrdersService {
   }
 
   /** An order that is paid for is done as soon as the food has gone out. */
-  private async finishIfPaid(
+  async finishIfPaid(
     trx: Trx,
     actor: AuthContext,
     order: OrderRow,
@@ -1366,35 +1392,7 @@ export class OrdersService {
     );
   }
 
-  /** A new ticket for the kitchen, numbered within the order. */
-  private async ticket(
-    trx: Trx,
-    actor: AuthContext,
-    order: OrderRow,
-    kind: 'new' | 'cancel',
-    reason: string | null,
-  ) {
-    const last = await trx
-      .selectFrom('kots')
-      .select((eb) => eb.fn.max('number').as('max'))
-      .where('order_id', '=', order.id)
-      .executeTakeFirst();
-    return trx
-      .insertInto('kots')
-      .values({
-        tenant_id: actor.tenantId,
-        outlet_id: order.outlet_id,
-        order_id: order.id,
-        number: (last?.max ?? 0) + 1,
-        kind,
-        reason,
-        created_by: actor.userId,
-      })
-      .returning(['id', 'number'])
-      .executeTakeFirstOrThrow();
-  }
-
-  /** Tells the kitchen to stop making something it was sent. The first ticket is left as it is. */
+  /** Tells the kitchen to stop making something it was sent. The first ticket keeps its record. */
   private async cancelTicket(
     trx: Trx,
     actor: AuthContext,
@@ -1402,21 +1400,42 @@ export class OrdersService {
     reason: string,
     taken: { item: ItemRow; quantity: number }[],
   ): Promise<void> {
-    const kot = await this.ticket(trx, actor, order, 'cancel', reason);
-    await trx
-      .insertInto('kot_items')
-      .values(
-        taken.map(({ item, quantity }) => ({
-          tenant_id: actor.tenantId,
-          kot_id: kot.id,
-          order_item_id: item.id,
+    await this.tickets.takeBack(
+      trx,
+      actor,
+      order,
+      reason,
+      taken.map(({ item, quantity }) => ({
+        item: {
+          id: item.id,
           name: item.name,
           detail: itemDetail(item),
           note: item.note,
-          quantity,
-        })),
-      )
-      .execute();
+        },
+        quantity,
+      })),
+    );
+  }
+
+  /**
+   * Brings the order's status in line with its kitchen tickets: preparing
+   * once cooking starts, ready when everything on its way is ready, served
+   * when it has all gone out.
+   */
+  async followKitchen(
+    trx: Trx,
+    actor: AuthContext,
+    order: OrderRow,
+  ): Promise<OrderRow> {
+    if (!['confirmed', 'preparing', 'ready', 'served'].includes(order.status)) {
+      return order;
+    }
+    const progress = orderProgress(
+      await this.tickets.itemsOfOrder(trx, order.id),
+    );
+    if (!progress || progress === order.status) return order;
+    await this.setStatus(trx, actor, order, progress);
+    return { ...order, status: progress };
   }
 
   private snapshot(item: ItemRow) {
@@ -1821,6 +1840,8 @@ export class OrdersService {
               'in',
               kots.map((kot) => kot.id),
             )
+            .orderBy('position')
+            .orderBy('id')
             .execute();
     const events = await trx
       .selectFrom('order_events')
@@ -1888,17 +1909,24 @@ export class OrdersService {
       kots: kots.map((kot) => ({
         id: kot.id,
         number: kot.number,
+        dayNumber: kot.seq,
         kind: kot.kind,
+        status: kot.status,
+        printCount: kot.print_count,
         reason: kot.reason,
         createdAt: kot.created_at.toISOString(),
         createdByName: people.get(kot.created_by) ?? '',
         items: kotItems
           .filter((item) => item.kot_id === kot.id)
           .map((item) => ({
+            id: item.id,
             name: item.name,
             detail: item.detail,
             note: item.note,
             quantity: item.quantity,
+            cancelledQuantity: item.cancelled_quantity,
+            status: item.status,
+            station: item.station_name,
           })),
       })),
       amounts: this.estimate(items, row, config),

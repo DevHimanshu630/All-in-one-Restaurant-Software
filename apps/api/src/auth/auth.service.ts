@@ -23,7 +23,7 @@ import {
   verifyPassword,
 } from './password.js';
 import type { UserRole } from '../database/types.js';
-import { permissionsFor } from './permissions.js';
+import { effectivePermissions, permissionsFor } from './permissions.js';
 
 export interface ClientInfo {
   ip?: string;
@@ -346,7 +346,7 @@ export class AuthService {
           role: user.role,
         },
         tenant: { id: user.tenant_id, name: user.tenant_name },
-        permissions: [...permissionsFor(user.role)],
+        permissions: await this.permissionsOf(user.tenant_id, user.role),
         outlets: await this.outletsOf(user.tenant_id, user.id, user.role),
         sharedMenuEditor: await this.sharedMenuEditor(
           user.tenant_id,
@@ -371,7 +371,14 @@ export class AuthService {
       .selectFrom('sessions')
       .innerJoin('users', 'users.id', 'sessions.user_id')
       .innerJoin('tenants', 'tenants.id', 'sessions.tenant_id')
+      // What the owner has allowed this person's role, if it was ever changed.
+      .leftJoin('role_permissions', (join) =>
+        join
+          .onRef('role_permissions.tenant_id', '=', 'sessions.tenant_id')
+          .onRef('role_permissions.role', '=', 'users.role'),
+      )
       .select([
+        'role_permissions.permissions as role_permissions',
         'sessions.id',
         'sessions.user_id',
         'sessions.tenant_id',
@@ -408,8 +415,20 @@ export class AuthService {
       tenantId: row.tenant_id,
       sessionId: row.id,
       role: row.role,
+      permissions: effectivePermissions(row.role, row.role_permissions),
       mustChangePassword: row.must_change_password,
     };
+  }
+
+  /** What a role may do in one restaurant. */
+  async permissionsOf(tenantId: string, role: UserRole): Promise<string[]> {
+    const row = await this.platform.db
+      .selectFrom('role_permissions')
+      .select('permissions')
+      .where('tenant_id', '=', tenantId)
+      .where('role', '=', role)
+      .executeTakeFirst();
+    return effectivePermissions(role, row?.permissions);
   }
 
   /** Ends one session. Other devices of the same user stay signed in. */
@@ -507,7 +526,7 @@ export class AuthService {
         role: row.role,
       },
       tenant: { id: row.tenant_id, name: row.tenant_name },
-      permissions: [...permissionsFor(row.role)],
+      permissions: await this.permissionsOf(row.tenant_id, row.role),
       outlets: await this.outletsOf(row.tenant_id, row.id, row.role),
       sharedMenuEditor: await this.sharedMenuEditor(
         row.tenant_id,
