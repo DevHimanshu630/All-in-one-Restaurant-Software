@@ -97,6 +97,13 @@ describe("describeActivity", () => {
     expect(describeActivity(entry("printer.deactivated", { outletName: "Andheri", name: "Counter printer" }), nameOf).title).toBe("Switched off printer Counter printer at Andheri");
   });
 
+  it("puts order actions in words", () => {
+    expect(describeActivity(entry("order.cancelled", { outletName: "Andheri", orderNumber: 12, afterKitchen: true, reason: "Guests left" }), nameOf)).toEqual({ title: "Cancelled order #12 after it went to the kitchen at Andheri", detail: "Reason: Guests left", tone: "danger" });
+    expect(describeActivity(entry("order.item_cancelled", { orderNumber: 12, item: "Tea", quantity: 2, reason: "Spilt" }), nameOf).title).toBe("Cancelled 2 × Tea sent to the kitchen on order #12");
+    expect(describeActivity(entry("order.merged", { orderNumber: 13, into: 12 }), nameOf).title).toBe("Merged order #13 into order #12");
+    expect(describeActivity(entry("order.split", { orderNumber: 12, into: 14 }), nameOf).title).toBe("Split order #12: some items moved to order #14");
+  });
+
   it("shows an action it does not know as it is stored", () => {
     expect(describeActivity(entry("billing.refunded"), nameOf).title).toBe("billing.refunded");
   });

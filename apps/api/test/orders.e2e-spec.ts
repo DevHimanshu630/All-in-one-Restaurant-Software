@@ -1318,4 +1318,323 @@ describe('Orders (e2e)', () => {
       expect(res.body.order).toBeNull();
     });
   });
+  describe('merging and splitting', () => {
+    const merge = (id: string, sourceIds: string[], cookie = cashier) =>
+      send('post', `/orders/${id}/merge`, cookie, { sourceIds });
+    const split = (id: string, items: object[], cookie = cashier) =>
+      send('post', `/orders/${id}/split`, cookie, { items });
+
+    it('merges two tables into one order without sending anything again', async () => {
+      const a = await order({
+        guests: 2,
+        items: [{ itemId: tea, quantity: 2 }],
+      });
+      const b = await order({
+        guests: 3,
+        items: [{ itemId: cake }, { itemId: tea }],
+      });
+      await sendToKitchen(a.id);
+      await status(a.id, 'ready');
+      await sendToKitchen(b.id);
+      await send('post', `/orders/${b.id}/items`, waiter, {
+        items: [{ itemId: tea, note: 'Later' }],
+      });
+      const res = await merge(a.id, [b.id]);
+      expect(res.status).toBe(200);
+      expect(
+        res.body.items.map((i: any) => [i.name, i.quantity, i.sent]),
+      ).toEqual([
+        ['Masala tea', 2, true],
+        ['Chocolate cake', 1, true],
+        ['Masala tea', 1, true],
+        ['Masala tea', 1, false],
+      ]);
+      // 40 + 100 + 20 + 20: the sum of both orders.
+      expect(res.body.amounts.grossPaise).toBe(18000);
+      expect(res.body.guests).toBe(5);
+      // As far along as its least finished part.
+      expect(res.body.status).toBe('confirmed');
+      // No new ticket was made.
+      expect(res.body.kots).toHaveLength(1);
+      expect(
+        res.body.events.find((e: any) => e.type === 'merged_in'),
+      ).toMatchObject({
+        byName: 'Staff cashier',
+        detail: { from: b.number },
+      });
+      const source = (await get(`/orders/${b.id}`, waiter)).body;
+      expect(source).toMatchObject({
+        status: 'merged',
+        mergedInto: { id: a.id, number: a.number },
+        items: [],
+      });
+      expect(source.kots).toHaveLength(1);
+      const closed = await send('post', `/orders/${b.id}/items`, waiter, {
+        items: [{ itemId: tea }],
+      });
+      expect(closed.body.error.code).toBe('ORDER_CLOSED');
+      const live = (await get(orders(), waiter)).body.map((x: any) => x.id);
+      expect(live).toContain(a.id);
+      expect(live).not.toContain(b.id);
+      expect(
+        (await auditOf(owner.tenantId, 'order.merged')).at(-1),
+      ).toMatchObject({
+        orderNumber: b.number,
+        into: a.number,
+      });
+    });
+
+    it('refuses to merge what should not be merged', async () => {
+      const a = await order({ items: [{ itemId: tea }] });
+      const takeaway = (
+        await take({ orderType: 'takeaway', items: [{ itemId: tea }] })
+      ).body;
+      const different = await merge(a.id, [takeaway.id]);
+      expect([different.status, different.body.error.code]).toEqual([
+        409,
+        'ORDER_TYPES_DIFFER',
+      ]);
+      const cancelled = await order();
+      await send('post', `/orders/${cancelled.id}/cancel`, waiter, {
+        reason: 'Left',
+      });
+      expect((await merge(a.id, [cancelled.id])).body.error.code).toBe(
+        'ORDER_CLOSED',
+      );
+      const billed = await order({ items: [{ itemId: tea }] });
+      await sendToKitchen(billed.id);
+      const billId = (await send('post', `/orders/${billed.id}/bill`, cashier))
+        .body.bill.id;
+      await send('post', `/bills/${billId}/finalise`, cashier).expect(200);
+      expect((await merge(a.id, [billed.id])).body.error.code).toBe(
+        'ORDER_BILLED',
+      );
+      expect((await merge(billed.id, [a.id])).body.error.code).toBe(
+        'ORDER_BILLED',
+      );
+      const there = await take({ orderType: 'dine_in' }, owner.cookie, andheri);
+      expect(fieldsOf(await merge(a.id, [there.body.id]))).toEqual([
+        'sourceIds',
+      ]);
+      expect(fieldsOf(await merge(a.id, [a.id]))).toEqual(['sourceIds']);
+      expect(fieldsOf(await merge(a.id, []))).toEqual(['sourceIds']);
+      await merge(a.id, [cancelled.id], waiter).expect(403);
+      await merge(a.id, [cancelled.id], other.cookie).expect(404);
+      // Nothing changed.
+      expect((await get(`/orders/${a.id}`, waiter)).body.items).toHaveLength(1);
+    });
+
+    it('drops draft bills when orders are merged, and bills the merged order afresh', async () => {
+      const a = await order({ items: [{ itemId: tea }] });
+      const b = await order({ items: [{ itemId: cake }] });
+      await sendToKitchen(a.id);
+      await sendToKitchen(b.id);
+      const billA = (await send('post', `/orders/${a.id}/bill`, cashier)).body
+        .bill.id;
+      const billB = (await send('post', `/orders/${b.id}/bill`, cashier)).body
+        .bill.id;
+      const res = await merge(a.id, [b.id]);
+      expect(res.body.bill.id).toBe(billA);
+      // 20 + 5% and 100 + 18%.
+      expect(res.body.bill.totalPaise).toBe(13900);
+      expect((await get(`/bills/${billB}`, cashier)).body.status).toBe(
+        'cancelled',
+      );
+      expect(
+        (await get(`/bills/${billA}`, cashier)).body.lines.map(
+          (l: any) => l.name,
+        ),
+      ).toEqual(['Masala tea', 'Chocolate cake']);
+    });
+
+    it('splits an order, part of a quantity included, and the totals still add up', async () => {
+      const t = (
+        await send('post', `/outlets/${owner.mainId}/tables`, manager, {
+          name: 'Split 1',
+        })
+      ).body;
+      const o = await order({
+        tableId: t.id,
+        items: [{ itemId: tea, quantity: 3 }, { itemId: cake }],
+      });
+      const sent = (await sendToKitchen(o.id)).body;
+      const [teaItem, cakeItem] = sent.items;
+      const before = sent.amounts.grossPaise;
+      const res = await split(o.id, [
+        { itemId: teaItem.id, quantity: 1 },
+        { itemId: cakeItem.id, quantity: 1 },
+      ]);
+      expect(res.status).toBe(200);
+      expect(res.body.id).not.toBe(o.id);
+      expect(res.body).toMatchObject({
+        status: 'confirmed',
+        table: { id: t.id, name: 'Split 1' },
+        splitFrom: { id: o.id, number: o.number },
+        kots: [],
+      });
+      expect(res.body.number).toBeGreaterThan(o.number);
+      expect(
+        res.body.items.map((i: any) => [i.name, i.quantity, i.sent]),
+      ).toEqual([
+        ['Masala tea', 1, true],
+        ['Chocolate cake', 1, true],
+      ]);
+      const left = (await get(`/orders/${o.id}`, waiter)).body;
+      expect(left.items.map((i: any) => [i.name, i.quantity])).toEqual([
+        ['Masala tea', 2],
+      ]);
+      expect(left.amounts.grossPaise + res.body.amounts.grossPaise).toBe(
+        before,
+      );
+      // The kitchen was not sent anything new.
+      expect(left.kots).toHaveLength(1);
+      expect(left.events.at(-1)).toMatchObject({
+        type: 'split',
+        detail: { to: res.body.number },
+      });
+      expect(res.body.events.map((e: any) => e.type)).toEqual(['split_from']);
+      // Both are at the table.
+      const table = (
+        await get(`/outlets/${owner.mainId}/tables`, waiter)
+      ).body.find((x: any) => x.id === t.id);
+      expect(table.orders.map((x: any) => x.number)).toEqual([
+        o.number,
+        res.body.number,
+      ]);
+      // Each can now be billed on its own.
+      const billed = await send('post', `/orders/${res.body.id}/bill`, cashier);
+      expect(billed.body.bill.totalPaise).toBe(13900);
+    });
+
+    it('refuses a split that leaves nothing, takes too much, or is not allowed', async () => {
+      const o = await order({ items: [{ itemId: tea, quantity: 2 }] });
+      const item = o.items[0].id;
+      const all = await split(o.id, [{ itemId: item, quantity: 2 }]);
+      expect(all.status).toBe(400);
+      expect(all.body.error.details[0].message).toContain(
+        'Leave at least one item on this order.',
+      );
+      const tooMany = await split(o.id, [{ itemId: item, quantity: 3 }]);
+      expect(tooMany.body.error.details[0].message).toBe(
+        'Only 2 × Masala tea is on the order.',
+      );
+      expect(
+        fieldsOf(await split(o.id, [{ itemId: randomUUID(), quantity: 1 }])),
+      ).toEqual(['items']);
+      expect(fieldsOf(await split(o.id, []))).toEqual(['items']);
+      await split(o.id, [{ itemId: item, quantity: 1 }], waiter).expect(403);
+      // An order that never reached the kitchen splits into one that has not either.
+      const ok = await split(o.id, [{ itemId: item, quantity: 1 }]);
+      expect(ok.body.status).toBe('open');
+      expect(ok.body.items[0].sent).toBe(false);
+      await send('post', `/orders/${o.id}/cancel`, waiter, { reason: 'Left' });
+      const closed = await split(o.id, [{ itemId: item, quantity: 1 }]);
+      expect(closed.body.error.code).toBe('ORDER_CLOSED');
+    });
+  });
+
+  describe('past orders', () => {
+    const history = (query = '', cookie = waiter, outletId = owner.mainId) =>
+      get(`/outlets/${outletId}/orders/history${query}`, cookie);
+
+    it('lists every order of the outlet, newest first, with paging', async () => {
+      const res = await history('?pageSize=5');
+      expect(res.status).toBe(200);
+      expect(res.body.meta).toMatchObject({ page: 1, pageSize: 5 });
+      expect(res.body.meta.total).toBeGreaterThan(30);
+      expect(res.body.data).toHaveLength(5);
+      const times = res.body.data.map((o: any) => o.createdAt);
+      expect(times).toEqual(
+        [...times].sort((a: string, b: string) => b.localeCompare(a)),
+      );
+      const next = await history('?pageSize=5&page=2');
+      expect(next.body.data.map((o: any) => o.id)).not.toContain(
+        res.body.data[0].id,
+      );
+    });
+
+    it('includes cancelled, merged and completed orders, each under its status', async () => {
+      for (const status of [
+        'cancelled',
+        'merged',
+        'completed',
+        'open',
+        'confirmed',
+      ]) {
+        const res = await history(`?status=${status}&pageSize=100`);
+        expect(res.body.data.length).toBeGreaterThan(0);
+        expect(res.body.data.every((o: any) => o.status === status)).toBe(true);
+      }
+      expect((await history('?status=eaten')).status).toBe(400);
+    });
+
+    it('filters by kind, person and day, and the filters combine', async () => {
+      const takeaway = (await history('?orderType=takeaway&pageSize=100')).body
+        .data;
+      expect(takeaway.length).toBeGreaterThan(3);
+      expect(takeaway.every((o: any) => o.orderType === 'takeaway')).toBe(true);
+      const cashierId = (await get('/auth/me', cashier)).body.user.id;
+      const mine = (await history(`?staffId=${cashierId}&pageSize=100`)).body
+        .data;
+      expect(mine.length).toBeGreaterThan(2);
+      expect(mine.every((o: any) => o.createdByName === 'Staff cashier')).toBe(
+        true,
+      );
+      const both = (
+        await history(`?staffId=${cashierId}&orderType=takeaway&pageSize=100`)
+      ).body.data;
+      expect(
+        both.every(
+          (o: any) =>
+            o.orderType === 'takeaway' && o.createdByName === 'Staff cashier',
+        ),
+      ).toBe(true);
+      expect(both.length).toBeLessThan(mine.length);
+      const day = mine[0].businessDate;
+      expect(
+        (await history(`?from=${day}&to=${day}&pageSize=1`)).body.meta.total,
+      ).toBeGreaterThan(30);
+      expect((await history('?to=2020-01-01')).body.data).toEqual([]);
+      expect(fieldsOf(await history('?from=2026-12-18&to=2026-12-01'))).toEqual(
+        ['to'],
+      );
+    });
+
+    it('finds an order by its number, customer, mobile number or table', async () => {
+      expect(
+        (await history('?q=%231')).body.data.map((o: any) => o.number),
+      ).toEqual([1]);
+      expect(
+        (await history('?q=1')).body.data.map((o: any) => o.number),
+      ).toContain(1);
+      const byName = (await history('?q=meera')).body.data;
+      expect(byName.length).toBeGreaterThan(0);
+      expect(byName.every((o: any) => /meera/i.test(o.customerName))).toBe(
+        true,
+      );
+      const byPhone = (await history('?q=98200123')).body.data;
+      expect(byPhone.every((o: any) => o.customerPhone === '9820012345')).toBe(
+        true,
+      );
+      expect(byPhone.length).toBeGreaterThan(0);
+      const byTable = (await history('?q=garden')).body.data;
+      expect(byTable.every((o: any) => o.table?.name === 'Garden 7')).toBe(
+        true,
+      );
+      expect((await history('?q=zzzz-nothing')).body.data).toEqual([]);
+      expect((await history('?q=%25')).body.data).toEqual([]);
+    });
+
+    it('is read only and belongs to the outlet', async () => {
+      await history('', elsewhere).expect(403);
+      await history('', kitchenUser).expect(403);
+      await history('', other.cookie).expect(404);
+      const there = await history('', owner.cookie, andheri);
+      expect(there.body.data.every((o: any) => o.outletId === andheri)).toBe(
+        true,
+      );
+      const any = (await history('?pageSize=1')).body.data[0];
+      await send('delete', `/orders/${any.id}`, owner.cookie).expect(404);
+    });
+  });
 });

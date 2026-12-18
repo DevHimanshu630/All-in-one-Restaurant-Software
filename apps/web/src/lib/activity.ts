@@ -271,6 +271,16 @@ export function describeActivity(
       return { title: `Reduced ${String(d.item ?? "an item")} sent to the kitchen from ${String(d.from ?? "")} to ${String(d.to ?? "")}${atOutlet(d)}`, detail: reasonOf(d), tone: "danger" };
     case "bill.cancelled":
       return { title: `Cancelled ${typeof d.invoiceNumber === "string" && d.invoiceNumber ? `bill ${d.invoiceNumber}` : "a bill"}${typeof d.totalPaise === "number" && d.totalPaise > 0 ? ` of ${formatInr(d.totalPaise)}` : ""}${atOutlet(d)}`, detail: reasonOf(d), tone: "danger" };
+    case "order.cancelled":
+      return { title: `Cancelled order #${Number(d.orderNumber) || ""}${d.afterKitchen ? " after it went to the kitchen" : ""}${atOutlet(d)}`, detail: reasonOf(d), tone: "danger" };
+    case "order.item_cancelled":
+      return { title: `Cancelled ${Number(d.quantity) || 1} × ${String(d.item ?? "an item")} sent to the kitchen on order #${Number(d.orderNumber) || ""}${atOutlet(d)}`, detail: reasonOf(d), tone: "danger" };
+    case "order.item_reduced":
+      return { title: `Reduced ${String(d.item ?? "an item")} sent to the kitchen from ${String(d.from ?? "")} to ${String(d.to ?? "")} on order #${Number(d.orderNumber) || ""}${atOutlet(d)}`, detail: reasonOf(d), tone: "danger" };
+    case "order.merged":
+      return { title: `Merged order #${Number(d.orderNumber) || ""} into order #${Number(d.into) || ""}${atOutlet(d)}`, tone: "warning" };
+    case "order.split":
+      return { title: `Split order #${Number(d.orderNumber) || ""}: some items moved to order #${Number(d.into) || ""}${atOutlet(d)}`, tone: "warning" };
     case "bill.printed":
       return { title: `Printed bill ${String(d.invoiceNumber ?? "")}${atOutlet(d)}`, tone: "neutral" };
     case "bill.reprinted":

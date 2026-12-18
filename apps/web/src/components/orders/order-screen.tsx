@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Ban, Banknote, ChefHat, Flame, Minus, Plus, Search, ShoppingBag, StickyNote, Trash2, X } from "lucide-react";
+import { ArrowLeft, Ban, Banknote, ChefHat, Flame, Merge, Minus, Plus, Search, ShoppingBag, Split, StickyNote, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -35,6 +35,7 @@ import {
   itemChoices,
   LIVE,
   listTables,
+  mergeOrders,
   nextStep,
   saveCustomer,
   type Order,
@@ -48,18 +49,22 @@ import {
   sendOrder,
   setOrderPriority,
   setOrderStatus,
+  splitOrder,
   transferOrder,
   updateOrder,
   updateOrderItem,
 } from "@/lib/orders";
 import { CHANNEL_LABELS, getOutletMenu, type OutletMenu, type OutletMenuItem } from "@/lib/outlet-menu";
+import { MergeDialog, SplitDialog } from "./merge-split";
 import { CustomerSearch } from "./new-order";
 
 const CANCEL_REASONS = ["Guests left", "Taken by mistake", "Duplicate order", "Kitchen cannot make it"];
 const ITEM_REASONS = ["Guest changed mind", "Wrong item", "Not available", "Complaint"];
 const REFRESH_MS = 8000;
+/** Tells the page that the address now names another order. */
+const ORDER_CHANGED = "rms:order-changed";
 
-type Asking = { kind: "choose"; item: OutletMenuItem } | { kind: "cancel-item"; item: OrderItem } | { kind: "reduce"; item: OrderItem; quantity: number } | { kind: "note"; item: OrderItem } | { kind: "details" } | { kind: "cancel" };
+type Asking = { kind: "choose"; item: OutletMenuItem } | { kind: "cancel-item"; item: OrderItem } | { kind: "reduce"; item: OrderItem; quantity: number } | { kind: "note"; item: OrderItem } | { kind: "details" } | { kind: "cancel" } | { kind: "merge" } | { kind: "split" };
 
 const errorText = (error: unknown) => (error instanceof ApiError ? (error.details[0]?.message ?? error.message) : "Something went wrong. Please try again.");
 const stepClass = "flex size-9 items-center justify-center text-ink hover:bg-canvas disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-brand";
@@ -562,6 +567,18 @@ function OrderScreen({ orderId }: { orderId: string }) {
                   <Flame aria-hidden className="size-3.5" />
                   {order.priority === "urgent" ? "Urgent" : "Mark urgent"}
                 </Button>
+                {mayBill && !billIssued && (
+                  <Button variant="secondary" size="sm" onClick={() => setAsking({ kind: "merge" })}>
+                    <Merge aria-hidden className="size-3.5" />
+                    Merge
+                  </Button>
+                )}
+                {mayBill && !billIssued && order.itemCount > 1 && (
+                  <Button variant="secondary" size="sm" onClick={() => setAsking({ kind: "split" })}>
+                    <Split aria-hidden className="size-3.5" />
+                    Split
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -752,6 +769,24 @@ function OrderScreen({ orderId }: { orderId: string }) {
           save={(reason) => quiet((now) => cancelOrder(now.id, reason))}
         />
       )}
+      {asking?.kind === "merge" && <MergeDialog order={order} onClose={() => setAsking(undefined)} merge={(sourceIds) => quiet((now) => mergeOrders(now.id, sourceIds))} />}
+      {asking?.kind === "split" && (
+        <SplitDialog
+          order={order}
+          onClose={() => setAsking(undefined)}
+          split={async (items) => {
+            try {
+              const created = await splitOrder(order.id, items);
+              // Straight to the new order, which is the one to bill separately.
+              router.push(`/orders/order?id=${created.id}`);
+              setTimeout(() => window.dispatchEvent(new Event(ORDER_CHANGED)), 50);
+              return undefined;
+            } catch (error) {
+              return error;
+            }
+          }}
+        />
+      )}
       {asking?.kind === "details" && (
         <DetailsDialog
           order={order}
@@ -779,9 +814,16 @@ function OrderFromAddress() {
   // The id is read from the address in the browser: the page itself is the same for every order.
   const [orderId, setOrderId] = useState<string | null>();
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("id");
-    const timer = setTimeout(() => setOrderId(id), 0);
-    return () => clearTimeout(timer);
+    const read = () => setOrderId(new URLSearchParams(window.location.search).get("id"));
+    const timer = setTimeout(read, 0);
+    // The same page shows another order when the address changes (after a split, or with Back).
+    window.addEventListener("popstate", read);
+    window.addEventListener(ORDER_CHANGED, read);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("popstate", read);
+      window.removeEventListener(ORDER_CHANGED, read);
+    };
   }, []);
   if (orderId === undefined) return <Spinner label="Loading" />;
   if (orderId === null) {
@@ -794,7 +836,7 @@ function OrderFromAddress() {
       </div>
     );
   }
-  return <OrderScreen orderId={orderId} />;
+  return <OrderScreen key={orderId} orderId={orderId} />;
 }
 
 export function OrderPage() {

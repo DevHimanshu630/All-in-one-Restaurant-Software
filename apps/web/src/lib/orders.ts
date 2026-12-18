@@ -118,6 +118,21 @@ export const setOrderStatus = (id: string, status: OrderStatus) => api<Order>(`/
 export const setOrderPriority = (id: string, priority: "normal" | "urgent") => api<Order>(`/orders/${id}/priority`, { method: "POST", body: { priority } });
 export const cancelOrder = (id: string, reason: string) => api<Order>(`/orders/${id}/cancel`, { method: "POST", body: { reason } });
 export const transferOrder = (id: string, tableId: string) => api<Order>(`/orders/${id}/transfer`, { method: "POST", body: { tableId } });
+export const mergeOrders = (id: string, sourceIds: string[]) => api<Order>(`/orders/${id}/merge`, { method: "POST", body: { sourceIds } });
+/** Moves items to a new order and returns that new order. */
+export const splitOrder = (id: string, items: { itemId: string; quantity: number }[]) => api<Order>(`/orders/${id}/split`, { method: "POST", body: { items } });
+export interface OrderHistoryFilters {
+  from?: string;
+  to?: string;
+  status?: OrderStatus;
+  orderType?: Channel;
+  staffId?: string;
+  q?: string;
+  page: number;
+  pageSize?: number;
+}
+export const listOrderHistory = (outletId: string, filters: OrderHistoryFilters, signal?: AbortSignal) =>
+  api<{ data: OrderSummary[]; meta: { page: number; pageSize: number; total: number; totalPages: number } }>(`/outlets/${outletId}/orders/history`, { signal, query: { ...filters, q: filters.q || undefined } });
 export const billOrder = (id: string) => api<Order>(`/orders/${id}/bill`, { method: "POST" });
 export interface OrderSetup {
   orderTypes: Channel[];

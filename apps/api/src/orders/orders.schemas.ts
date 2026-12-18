@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { paginationQuery } from '../common/pagination.js';
 import { channelSchema } from '../menu/menu.schemas.js';
 
 const blankToNull = (value: unknown) =>
@@ -144,6 +145,52 @@ export const prioritySchema = z.object({
   priority: z.enum(['normal', 'urgent'], { error: 'Choose normal or urgent.' }),
 });
 export const transferSchema = z.object({ tableId: id('table') });
+
+/** The orders to fold into this one. */
+export const mergeSchema = z.object({
+  sourceIds: z
+    .array(id('order'))
+    .min(1, { error: 'Choose at least one order to merge.' })
+    .max(20),
+});
+export type MergeInput = z.infer<typeof mergeSchema>;
+
+/** The items, and how many of each, to move to a new order. */
+export const splitSchema = z.object({
+  items: z
+    .array(z.object({ itemId: id('item'), quantity }))
+    .min(1, { error: 'Choose at least one item to move.' })
+    .max(100),
+});
+export type SplitInput = z.infer<typeof splitSchema>;
+
+const day = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, { error: 'Use a date as YYYY-MM-DD.' })
+  .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), {
+    error: 'This date does not exist.',
+  });
+
+export const orderHistoryQuery = paginationQuery(['date'], {
+  field: 'date',
+  direction: 'desc',
+})
+  .extend({
+    /** Business days, both included. */
+    from: day.optional(),
+    to: day.optional(),
+    status: z.enum(ORDER_STATUSES, { error: 'Unknown status.' }).optional(),
+    orderType: channelSchema.optional(),
+    /** The person who took the order, or its waiter. */
+    staffId: z.uuid({ error: 'Invalid person.' }).optional(),
+    /** An order number, or part of a customer name, mobile number or table. */
+    q: z.string().trim().max(60).optional(),
+  })
+  .refine((query) => !query.from || !query.to || query.from <= query.to, {
+    path: ['to'],
+    error: 'The end date is before the start date.',
+  });
+export type OrderHistoryQuery = z.infer<typeof orderHistoryQuery>;
 
 const person = z.object({ id: z.uuid(), name: z.string() });
 

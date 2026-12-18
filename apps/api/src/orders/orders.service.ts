@@ -10,6 +10,11 @@ import {
 } from '../billing/menu-line.js';
 import { ApiException } from '../common/api-error.js';
 import { businessDate } from '../common/business-time.js';
+import {
+  type Paginated,
+  paginated,
+  toLimitOffset,
+} from '../common/pagination.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
 import type {
   Database,
@@ -22,6 +27,7 @@ import { OutletAccessService } from '../outlets/outlet-access.service.js';
 import type {
   CreateOrderInput,
   Order,
+  OrderHistoryQuery,
   OrderItemInput,
   OrderSummary,
   UpdateItemInput,
@@ -691,6 +697,373 @@ export class OrdersService {
         to: table.name,
       });
     });
+  }
+
+  /**
+   * Every order of an outlet, old and new, newest first: completed, cancelled
+   * and merged ones included. Read only.
+   */
+  async history(
+    actor: AuthContext,
+    outletId: string,
+    query: OrderHistoryQuery,
+  ): Promise<Paginated<OrderSummary>> {
+    await this.outletAccess.assert(actor, outletId);
+    const config = await this.bills.config(outletId);
+    return this.tenantDb.run(async (trx) => {
+      let base = trx.selectFrom('orders').where('outlet_id', '=', outletId);
+      if (query.from) base = base.where('business_date', '>=', query.from);
+      if (query.to) base = base.where('business_date', '<=', query.to);
+      if (query.status) base = base.where('status', '=', query.status);
+      if (query.orderType)
+        base = base.where('order_type', '=', query.orderType);
+      if (query.staffId) {
+        const staffId = query.staffId;
+        base = base.where((eb) =>
+          eb.or([
+            eb('created_by', '=', staffId),
+            eb('waiter_id', '=', staffId),
+          ]),
+        );
+      }
+      if (query.q) {
+        const text = query.q.replace(/^#/, '');
+        const like = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
+        const number = /^\d{1,6}$/.test(text) ? Number(text) : null;
+        // "#27" means the order with that number and nothing else.
+        const numberOnly = query.q.startsWith('#') && number !== null;
+        base = base.where((eb) =>
+          numberOnly
+            ? eb('seq', '=', number)
+            : eb.or([
+                ...(number !== null ? [eb('seq', '=', number)] : []),
+                eb('customer_name', 'ilike', like),
+                eb('customer_phone', 'like', like),
+                eb('table_name', 'ilike', like),
+              ]),
+        );
+      }
+      const { count } = await base
+        .select((eb) => eb.fn.countAll<string>().as('count'))
+        .executeTakeFirstOrThrow();
+      const { limit, offset } = toLimitOffset(query);
+      const rows = await base
+        .selectAll()
+        .orderBy('created_at', query.sort.direction)
+        .orderBy('id')
+        .limit(limit)
+        .offset(offset)
+        .execute();
+      return paginated(
+        await this.summaries(trx, rows, config),
+        Number(count),
+        query,
+      );
+    });
+  }
+
+  /**
+   * Folds other orders into this one: their items move here and they are
+   * kept, marked merged. Nothing is sent to the kitchen again. Bills that
+   * were only drafts are dropped and made again from the merged order.
+   */
+  async merge(
+    actor: AuthContext,
+    targetId: string,
+    sourceIds: string[],
+  ): Promise<Order> {
+    const wanted = [...new Set(sourceIds)].filter((id) => id !== targetId);
+    if (wanted.length === 0) {
+      throw fieldError(
+        'sourceIds',
+        'Choose another order to merge into this one.',
+      );
+    }
+    return this.change(
+      actor,
+      targetId,
+      async (trx, target) => {
+        const rank = (status: OrderStatus) => LIVE_STATUSES.indexOf(status);
+        let least = rank(target.status);
+        let guests = target.guests ?? 0;
+        // Locked in a fixed order, so two merges cannot wait on each other.
+        for (const sourceId of [...wanted].sort()) {
+          const source = await trx
+            .selectFrom('orders')
+            .selectAll()
+            .where('id', '=', sourceId)
+            .where('outlet_id', '=', target.outlet_id)
+            .forUpdate()
+            .executeTakeFirst();
+          if (!source) {
+            throw fieldError(
+              'sourceIds',
+              'One of these orders is not at this outlet.',
+            );
+          }
+          if (!LIVE_STATUSES.includes(source.status)) {
+            throw new ApiException(
+              409,
+              'ORDER_CLOSED',
+              `Order #${source.seq} is ${STATUS_WORDS[source.status]} and cannot be merged.`,
+            );
+          }
+          if (source.order_type !== target.order_type) {
+            throw new ApiException(
+              409,
+              'ORDER_TYPES_DIFFER',
+              `Order #${source.seq} is a different kind of order. Each kind has its own menu and prices, so they cannot be merged.`,
+            );
+          }
+          if (source.bill_id) {
+            const bill = await trx
+              .selectFrom('bills')
+              .select(['id', 'status', 'invoice_number'])
+              .where('id', '=', source.bill_id)
+              .forUpdate()
+              .executeTakeFirstOrThrow();
+            if (bill.status === 'draft') {
+              await trx
+                .updateTable('bills')
+                .set({
+                  status: 'cancelled',
+                  cancelled_at: new Date(),
+                  cancelled_by: actor.userId,
+                  cancel_reason: `Order merged into #${target.seq}`,
+                })
+                .where('id', '=', bill.id)
+                .execute();
+            } else if (bill.status !== 'cancelled') {
+              throw new ApiException(
+                409,
+                'ORDER_BILLED',
+                `Bill ${bill.invoice_number ?? ''} has been issued for order #${source.seq}, so it cannot be merged.`,
+              );
+            }
+          }
+          const moved = await trx
+            .selectFrom('order_items')
+            .select(['id', 'name', 'quantity', 'status'])
+            .where('order_id', '=', source.id)
+            .orderBy('position')
+            .execute();
+          const last = await trx
+            .selectFrom('order_items')
+            .select((eb) => eb.fn.max('position').as('max'))
+            .where('order_id', '=', targetId)
+            .executeTakeFirst();
+          let position = last?.max ?? 0;
+          for (const item of moved) {
+            position += 1;
+            await trx
+              .updateTable('order_items')
+              .set({ order_id: targetId, position })
+              .where('id', '=', item.id)
+              .execute();
+          }
+          await trx
+            .updateTable('orders')
+            .set({ status: 'merged', merged_into: targetId })
+            .where('id', '=', source.id)
+            .execute();
+          const list = moved
+            .filter((item) => item.status === 'active')
+            .map((item) => ({ name: item.name, quantity: item.quantity }));
+          await this.event(trx, actor, source.id, 'merged', {
+            into: target.seq,
+          });
+          await this.event(trx, actor, targetId, 'merged_in', {
+            from: source.seq,
+            items: list,
+          });
+          await this.bills.audit(trx, actor, 'order.merged', {
+            outletId: target.outlet_id,
+            orderNumber: source.seq,
+            into: target.seq,
+          });
+          // An empty order adds nothing to how far along the merged order is.
+          if (moved.length > 0) least = Math.min(least, rank(source.status));
+          guests += source.guests ?? 0;
+        }
+        const sent = await trx
+          .selectFrom('order_items')
+          .select('id')
+          .where('order_id', '=', targetId)
+          .where('status', '=', 'active')
+          .where('kot_id', 'is not', null)
+          .limit(1)
+          .executeTakeFirst();
+        // The merged order is as far along as its least finished part.
+        let status = LIVE_STATUSES[least];
+        if (status === 'open' && sent) status = 'confirmed';
+        await trx
+          .updateTable('orders')
+          .set({ guests: guests > 0 ? Math.min(guests, 999) : null })
+          .where('id', '=', targetId)
+          .execute();
+        if (status !== target.status) {
+          await this.setStatus(trx, actor, target, status);
+        }
+      },
+      { items: true },
+    );
+  }
+
+  /**
+   * Moves some items of an order to a new order, so guests at one table can
+   * have separate bills. Part of a quantity can be moved. Nothing is sent to
+   * the kitchen again.
+   */
+  async split(
+    actor: AuthContext,
+    orderId: string,
+    moves: { itemId: string; quantity: number }[],
+  ): Promise<Order> {
+    let createdId = '';
+    await this.change(
+      actor,
+      orderId,
+      async (trx, order) => {
+        const items = await trx
+          .selectFrom('order_items')
+          .selectAll()
+          .where('order_id', '=', orderId)
+          .where('status', '=', 'active')
+          .forUpdate()
+          .execute();
+        const asked = new Map<string, number>();
+        for (const move of moves) {
+          asked.set(move.itemId, (asked.get(move.itemId) ?? 0) + move.quantity);
+        }
+        let staying = 0;
+        for (const item of items) {
+          const moving = asked.get(item.id) ?? 0;
+          if (moving > item.quantity) {
+            throw fieldError(
+              'items',
+              `Only ${item.quantity} × ${item.name} is on the order.`,
+            );
+          }
+          staying += item.quantity - moving;
+        }
+        if (
+          [...asked.keys()].some((id) => !items.some((item) => item.id === id))
+        ) {
+          throw fieldError('items', 'One of these items is not on the order.');
+        }
+        if (staying === 0) {
+          throw fieldError(
+            'items',
+            'Leave at least one item on this order. To move everything, move the order to another table instead.',
+          );
+        }
+        const sequence = await trx
+          .insertInto('order_sequences')
+          .values({
+            tenant_id: actor.tenantId,
+            outlet_id: order.outlet_id,
+            business_date: order.business_date,
+            last_seq: 1,
+          })
+          .onConflict((oc) =>
+            oc.columns(['outlet_id', 'business_date']).doUpdateSet({
+              last_seq: sql<number>`order_sequences.last_seq + 1`,
+            }),
+          )
+          .returning('last_seq')
+          .executeTakeFirstOrThrow();
+        const created = await trx
+          .insertInto('orders')
+          .values({
+            tenant_id: actor.tenantId,
+            outlet_id: order.outlet_id,
+            business_date: order.business_date,
+            seq: sequence.last_seq,
+            order_type: order.order_type,
+            status: order.status,
+            priority: order.priority,
+            table_id: order.table_id,
+            table_name: order.table_name,
+            waiter_id: order.waiter_id,
+            customer_id: order.customer_id,
+            customer_name: order.customer_name,
+            customer_phone: order.customer_phone,
+            delivery_address: order.delivery_address,
+            delivery_notes: order.delivery_notes,
+            split_from: orderId,
+            created_by: actor.userId,
+          })
+          .returning(['id', 'seq'])
+          .executeTakeFirstOrThrow();
+        createdId = created.id;
+        let position = 0;
+        const list: { name: string; quantity: number }[] = [];
+        for (const item of items) {
+          const moving = asked.get(item.id) ?? 0;
+          if (moving === 0) continue;
+          position += 1;
+          list.push({ name: item.name, quantity: moving });
+          if (moving === item.quantity) {
+            await trx
+              .updateTable('order_items')
+              .set({ order_id: created.id, position })
+              .where('id', '=', item.id)
+              .execute();
+            continue;
+          }
+          // Part of a line: the rest stays, and a copy with the same ticket goes.
+          await trx
+            .updateTable('order_items')
+            .set({ quantity: item.quantity - moving })
+            .where('id', '=', item.id)
+            .execute();
+          await trx
+            .insertInto('order_items')
+            .values({
+              tenant_id: actor.tenantId,
+              order_id: created.id,
+              ...this.snapshot(item),
+              quantity: moving,
+              note: item.note,
+              kot_id: item.kot_id,
+              sent_at: item.sent_at,
+              position,
+              added_by: item.added_by,
+            })
+            .execute();
+        }
+        // A new order with only unsent items has not reached the kitchen.
+        const anySent = await trx
+          .selectFrom('order_items')
+          .select('id')
+          .where('order_id', '=', created.id)
+          .where('kot_id', 'is not', null)
+          .limit(1)
+          .executeTakeFirst();
+        if (!anySent && order.status !== 'open') {
+          await trx
+            .updateTable('orders')
+            .set({ status: 'open' })
+            .where('id', '=', created.id)
+            .execute();
+        }
+        await this.event(trx, actor, orderId, 'split', {
+          to: created.seq,
+          items: list,
+        });
+        await this.event(trx, actor, created.id, 'split_from', {
+          from: order.seq,
+          items: list,
+        });
+        await this.bills.audit(trx, actor, 'order.split', {
+          outletId: order.outlet_id,
+          orderNumber: order.seq,
+          into: created.seq,
+        });
+      },
+      { items: true },
+    );
+    return this.get(actor, createdId);
   }
 
   /** What the order screens need to know about an outlet before an order exists. */
