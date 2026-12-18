@@ -342,6 +342,7 @@ export interface BillsTable {
   cancelled_at: NullableTimestamp;
   cancelled_by: string | null;
   cancel_reason: string | null;
+  order_id: string | null;
   created_by: string;
   created_at: Timestamp;
   updated_at: Timestamp;
@@ -479,6 +480,143 @@ export interface PrintersTable {
   updated_at: Timestamp;
 }
 
+export interface DiningTablesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  name: string;
+  area: string | null;
+  seats: Generated<number>;
+  status: Generated<'active' | 'inactive'>;
+  position: Generated<number>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface CustomersTable {
+  id: Generated<string>;
+  tenant_id: string;
+  name: string;
+  phone: string;
+  address: string | null;
+  created_by: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export type OrderStatus =
+  | 'open'
+  | 'confirmed'
+  | 'preparing'
+  | 'ready'
+  | 'served'
+  | 'completed'
+  | 'cancelled'
+  | 'merged';
+export type OrderPriority = 'normal' | 'urgent';
+
+export interface OrdersTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  /** A calendar date, `YYYY-MM-DD`. */
+  business_date: ColumnType<string, string, string>;
+  seq: number;
+  order_type: OrderChannel;
+  status: Generated<OrderStatus>;
+  priority: Generated<OrderPriority>;
+  table_id: string | null;
+  table_name: string | null;
+  guests: number | null;
+  waiter_id: string | null;
+  customer_id: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  delivery_address: string | null;
+  delivery_notes: string | null;
+  notes: string | null;
+  bill_id: string | null;
+  merged_into: string | null;
+  split_from: string | null;
+  cancelled_at: NullableTimestamp;
+  cancelled_by: string | null;
+  cancel_reason: string | null;
+  completed_at: NullableTimestamp;
+  created_by: string;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface OrderSequencesTable {
+  tenant_id: string;
+  outlet_id: string;
+  business_date: ColumnType<string, string, string>;
+  last_seq: Generated<number>;
+}
+
+export interface KotsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  order_id: string;
+  number: number;
+  kind: 'new' | 'cancel';
+  reason: string | null;
+  created_by: string;
+  created_at: Generated<Date>;
+}
+
+export interface OrderItemsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  order_id: string;
+  item_id: string;
+  variant_id: string | null;
+  name: string;
+  variant_name: string | null;
+  code: string | null;
+  food_type: FoodType;
+  hsn_code: string | null;
+  tax_rate_bps: number;
+  tax_name: string;
+  modifiers: Json;
+  merge_key: string;
+  unit_price_paise: number;
+  quantity: number;
+  note: string | null;
+  status: Generated<'active' | 'cancelled'>;
+  cancel_reason: string | null;
+  cancelled_by: string | null;
+  cancelled_at: NullableTimestamp;
+  kot_id: string | null;
+  sent_at: NullableTimestamp;
+  position: Generated<number>;
+  added_by: string;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface KotItemsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  kot_id: string;
+  order_item_id: string | null;
+  name: string;
+  detail: string | null;
+  note: string | null;
+  quantity: number;
+}
+
+export interface OrderEventsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  order_id: string;
+  type: string;
+  detail: ColumnType<unknown, string | undefined, string>;
+  created_by: string;
+  created_at: Generated<Date>;
+}
+
 /** Every table the API can query. Add a table here when a migration creates it. */
 export interface Database {
   tenants: TenantsTable;
@@ -508,4 +646,12 @@ export interface Database {
   refunds: RefundsTable;
   bill_prints: BillPrintsTable;
   printers: PrintersTable;
+  dining_tables: DiningTablesTable;
+  customers: CustomersTable;
+  orders: OrdersTable;
+  order_sequences: OrderSequencesTable;
+  kots: KotsTable;
+  order_items: OrderItemsTable;
+  kot_items: KotItemsTable;
+  order_events: OrderEventsTable;
 }

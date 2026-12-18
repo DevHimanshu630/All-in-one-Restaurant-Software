@@ -14,6 +14,7 @@ export const PERMISSIONS = [
   'billing.use',
   'billing.manage',
   'orders.manage',
+  'orders.override',
   'kitchen.use',
   'menu.manage',
   'menu.availability',
@@ -40,6 +41,9 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   ),
   // Marking a dish as run out is done by whoever notices first: the
   // counter or the kitchen.
+  // `orders.override` is for what should not be done casually once the
+  // kitchen has started: taking back an item that was sent, cancelling an
+  // order in progress, merging orders. Managers and owners have it.
   cashier: [
     'dashboard.view',
     'billing.use',

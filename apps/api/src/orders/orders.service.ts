@@ -1,0 +1,1444 @@
+import { Injectable } from '@nestjs/common';
+import { type Selectable, sql, type Transaction } from 'kysely';
+import type { AuthContext } from '../auth/auth.types.js';
+import { permissionsFor } from '../auth/permissions.js';
+import { calculateBill } from '../billing/bill-calc.js';
+import { type BillConfig, BillsService } from '../billing/bills.service.js';
+import {
+  type ModifierSnapshot,
+  resolveMenuLine,
+} from '../billing/menu-line.js';
+import { ApiException } from '../common/api-error.js';
+import { businessDate } from '../common/business-time.js';
+import { TenantDbService } from '../database/tenant-db.service.js';
+import type {
+  Database,
+  OrderItemsTable,
+  OrderStatus,
+  OrdersTable,
+} from '../database/types.js';
+import { OutletMenuService } from '../menu/outlet-menu.service.js';
+import { OutletAccessService } from '../outlets/outlet-access.service.js';
+import type {
+  CreateOrderInput,
+  Order,
+  OrderItemInput,
+  OrderSummary,
+  UpdateItemInput,
+  UpdateOrderInput,
+} from './orders.schemas.js';
+
+type Trx = Transaction<Database>;
+type OrderRow = Selectable<OrdersTable>;
+type ItemRow = Selectable<OrderItemsTable>;
+
+/** Statuses in which an order is still being served. */
+export const LIVE_STATUSES: OrderStatus[] = [
+  'open',
+  'confirmed',
+  'preparing',
+  'ready',
+  'served',
+];
+
+/** Which status may follow which, when a person moves an order on by hand. */
+const NEXT: Record<string, OrderStatus[]> = {
+  confirmed: ['preparing', 'ready'],
+  preparing: ['ready'],
+  ready: ['served', 'completed'],
+  served: ['completed'],
+};
+
+const STATUS_WORDS: Record<OrderStatus, string> = {
+  open: 'open',
+  confirmed: 'sent to the kitchen',
+  preparing: 'being prepared',
+  ready: 'ready',
+  served: 'served',
+  completed: 'completed',
+  cancelled: 'cancelled',
+  merged: 'merged into another order',
+};
+
+const notFound = () => new ApiException(404, 'NOT_FOUND', 'Order not found.');
+const fieldError = (field: string, message: string) =>
+  new ApiException(400, 'VALIDATION_FAILED', 'Request validation failed', [
+    { field, message },
+  ]);
+const itemDetail = (item: Pick<ItemRow, 'variant_name' | 'modifiers'>) =>
+  [
+    item.variant_name,
+    (item.modifiers as ModifierSnapshot[]).map((m) => m.name).join(', '),
+  ]
+    .filter(Boolean)
+    .join(' · ') || null;
+
+/**
+ * Orders: what guests asked for. An order is taken, sent to the kitchen in
+ * rounds, served, and turned into a bill. Nothing sent to the kitchen is ever
+ * deleted: it is cancelled with a reason, on a ticket of its own.
+ */
+@Injectable()
+export class OrdersService {
+  constructor(
+    private readonly tenantDb: TenantDbService,
+    private readonly outletAccess: OutletAccessService,
+    private readonly outletMenu: OutletMenuService,
+    private readonly bills: BillsService,
+  ) {}
+
+  async create(
+    actor: AuthContext,
+    outletId: string,
+    input: CreateOrderInput,
+  ): Promise<Order> {
+    await this.outletAccess.assert(actor, outletId);
+    const config = await this.bills.config(outletId);
+    if (!config.orderTypes.includes(input.orderType)) {
+      throw fieldError(
+        'orderType',
+        `This outlet does not take ${input.orderType.replace('_', '-')} orders.`,
+      );
+    }
+    const lines = await this.resolve(
+      actor,
+      outletId,
+      input.orderType,
+      input.items ?? [],
+    );
+    const id = await this.tenantDb.run(async (trx) => {
+      const outlet = await trx
+        .selectFrom('outlets')
+        .select(['status', 'timezone', 'business_day_start'])
+        .where('id', '=', outletId)
+        .executeTakeFirstOrThrow();
+      if (outlet.status !== 'active') {
+        throw new ApiException(
+          409,
+          'OUTLET_INACTIVE',
+          'This outlet is deactivated, so no new orders can be taken here.',
+        );
+      }
+      const head = await this.header(
+        trx,
+        actor,
+        outletId,
+        input.orderType,
+        input,
+      );
+      const day = businessDate(
+        new Date(),
+        outlet.timezone,
+        outlet.business_day_start,
+      );
+      // The next number of the day. The row is locked until the order is
+      // saved, so two waiters never get the same number.
+      const sequence = await trx
+        .insertInto('order_sequences')
+        .values({
+          tenant_id: actor.tenantId,
+          outlet_id: outletId,
+          business_date: day,
+          last_seq: 1,
+        })
+        .onConflict((oc) =>
+          oc.columns(['outlet_id', 'business_date']).doUpdateSet({
+            last_seq: sql<number>`order_sequences.last_seq + 1`,
+          }),
+        )
+        .returning('last_seq')
+        .executeTakeFirstOrThrow();
+      const order = await trx
+        .insertInto('orders')
+        .values({
+          tenant_id: actor.tenantId,
+          outlet_id: outletId,
+          business_date: day,
+          seq: sequence.last_seq,
+          order_type: input.orderType,
+          ...head,
+          created_by: actor.userId,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      await this.event(trx, actor, order.id, 'created', {
+        orderType: input.orderType,
+        table: head.table_name ?? null,
+      });
+      if (lines.length > 0) await this.insertItems(trx, actor, order.id, lines);
+      return order.id;
+    });
+    return this.get(actor, id);
+  }
+
+  /** The orders still being served at an outlet: urgent first, then oldest first. */
+  async listLive(
+    actor: AuthContext,
+    outletId: string,
+  ): Promise<OrderSummary[]> {
+    await this.outletAccess.assert(actor, outletId);
+    const config = await this.bills.config(outletId);
+    return this.tenantDb.run(async (trx) => {
+      const rows = await trx
+        .selectFrom('orders')
+        .selectAll()
+        .where('outlet_id', '=', outletId)
+        .where('status', 'in', LIVE_STATUSES)
+        .orderBy(sql`case when priority = 'urgent' then 0 else 1 end`)
+        .orderBy('created_at')
+        .limit(300)
+        .execute();
+      return this.summaries(trx, rows, config);
+    });
+  }
+
+  async get(actor: AuthContext, orderId: string): Promise<Order> {
+    const header = await this.tenantDb.run((trx) =>
+      this.find(trx, actor, orderId),
+    );
+    const config = await this.bills.config(header.outlet_id);
+    return this.tenantDb.run(async (trx) =>
+      this.toOrder(trx, await this.find(trx, actor, orderId), config),
+    );
+  }
+
+  async update(
+    actor: AuthContext,
+    orderId: string,
+    input: UpdateOrderInput,
+  ): Promise<Order> {
+    return this.change(actor, orderId, async (trx, order) => {
+      const head = await this.header(
+        trx,
+        actor,
+        order.outlet_id,
+        order.order_type,
+        input,
+        order,
+      );
+      if (order.order_type === 'delivery') {
+        const after = { ...order, ...head };
+        if (
+          !after.customer_name ||
+          !after.customer_phone ||
+          !after.delivery_address
+        ) {
+          throw fieldError(
+            !after.delivery_address
+              ? 'deliveryAddress'
+              : !after.customer_phone
+                ? 'customerPhone'
+                : 'customerName',
+            'A delivery order needs the name, the mobile number and the address.',
+          );
+        }
+      }
+      await trx
+        .updateTable('orders')
+        .set(head)
+        .where('id', '=', orderId)
+        .execute();
+      if (head.table_id !== undefined && head.table_id !== order.table_id) {
+        await this.event(trx, actor, orderId, 'table_assigned', {
+          from: order.table_name,
+          to: head.table_name ?? null,
+        });
+      }
+      if (
+        head.customer_id !== undefined &&
+        head.customer_id !== order.customer_id
+      ) {
+        await this.event(trx, actor, orderId, 'customer_linked', {
+          customer: head.customer_name ?? null,
+        });
+      }
+    });
+  }
+
+  /** Adds items. They wait on the order until they are sent to the kitchen. */
+  async addItems(
+    actor: AuthContext,
+    orderId: string,
+    items: OrderItemInput[],
+  ): Promise<Order> {
+    const header = await this.tenantDb.run((trx) =>
+      this.find(trx, actor, orderId),
+    );
+    const lines = await this.resolve(
+      actor,
+      header.outlet_id,
+      header.order_type,
+      items,
+    );
+    return this.change(
+      actor,
+      orderId,
+      async (trx) => this.insertItems(trx, actor, orderId, lines),
+      { items: true },
+    );
+  }
+
+  async updateItem(
+    actor: AuthContext,
+    orderId: string,
+    itemId: string,
+    input: UpdateItemInput,
+  ): Promise<Order> {
+    return this.change(
+      actor,
+      orderId,
+      async (trx, order) => {
+        const item = await this.item(trx, orderId, itemId);
+        if (item.status === 'cancelled') {
+          throw new ApiException(
+            409,
+            'ITEM_CANCELLED',
+            'This item was cancelled.',
+          );
+        }
+        if (input.note !== undefined && input.note !== item.note) {
+          if (item.kot_id) {
+            throw new ApiException(
+              409,
+              'ITEM_SENT',
+              'This item has gone to the kitchen, so its note cannot be changed. Tell the kitchen.',
+            );
+          }
+          await trx
+            .updateTable('order_items')
+            .set({ note: input.note })
+            .where('id', '=', itemId)
+            .execute();
+        }
+        const quantity = input.quantity;
+        if (quantity === undefined || quantity === item.quantity) return;
+        if (!item.kot_id) {
+          await trx
+            .updateTable('order_items')
+            .set({ quantity })
+            .where('id', '=', itemId)
+            .execute();
+          await this.event(trx, actor, orderId, 'quantity_changed', {
+            item: item.name,
+            from: item.quantity,
+            to: quantity,
+          });
+          return;
+        }
+        if (quantity > item.quantity) {
+          // The kitchen has the first lot: the extra ones wait for the next ticket.
+          const extra = quantity - item.quantity;
+          await this.insertItems(trx, actor, orderId, [
+            { ...this.snapshot(item), quantity: extra, note: item.note },
+          ]);
+          return;
+        }
+        // Fewer of something the kitchen may have made: taken back with a reason.
+        this.assertOverride(
+          actor,
+          'Only a manager or owner can reduce an item that was sent to the kitchen.',
+        );
+        if (!input.reason) throw fieldError('reason', 'Enter a reason.');
+        const fewer = item.quantity - quantity;
+        await trx
+          .updateTable('order_items')
+          .set({ quantity })
+          .where('id', '=', itemId)
+          .execute();
+        await this.cancelTicket(trx, actor, order, input.reason, [
+          { item, quantity: fewer },
+        ]);
+        await this.event(trx, actor, orderId, 'item_cancelled', {
+          item: item.name,
+          quantity: fewer,
+          left: quantity,
+          reason: input.reason,
+        });
+        await this.bills.audit(trx, actor, 'order.item_reduced', {
+          orderId,
+          outletId: order.outlet_id,
+          orderNumber: order.seq,
+          item: item.name,
+          from: item.quantity,
+          to: quantity,
+          reason: input.reason,
+        });
+      },
+      { items: true },
+    );
+  }
+
+  /** Takes an item off. One the kitchen has seen is kept, marked cancelled, with a reason. */
+  async removeItem(
+    actor: AuthContext,
+    orderId: string,
+    itemId: string,
+    reason: string | undefined,
+  ): Promise<Order> {
+    return this.change(
+      actor,
+      orderId,
+      async (trx, order) => {
+        const item = await this.item(trx, orderId, itemId);
+        if (item.status === 'cancelled') return;
+        if (!item.kot_id) {
+          await trx
+            .deleteFrom('order_items')
+            .where('id', '=', itemId)
+            .execute();
+          await this.event(trx, actor, orderId, 'item_removed', {
+            item: item.name,
+            quantity: item.quantity,
+          });
+          return;
+        }
+        this.assertOverride(
+          actor,
+          'Only a manager or owner can cancel an item that was sent to the kitchen.',
+        );
+        if (!reason) throw fieldError('reason', 'Enter a reason.');
+        await trx
+          .updateTable('order_items')
+          .set({
+            status: 'cancelled',
+            cancel_reason: reason,
+            cancelled_by: actor.userId,
+            cancelled_at: new Date(),
+          })
+          .where('id', '=', itemId)
+          .execute();
+        await this.cancelTicket(trx, actor, order, reason, [
+          { item, quantity: item.quantity },
+        ]);
+        await this.event(trx, actor, orderId, 'item_cancelled', {
+          item: item.name,
+          quantity: item.quantity,
+          left: 0,
+          reason,
+        });
+        await this.bills.audit(trx, actor, 'order.item_cancelled', {
+          orderId,
+          outletId: order.outlet_id,
+          orderNumber: order.seq,
+          item: item.name,
+          quantity: item.quantity,
+          reason,
+        });
+      },
+      { items: true },
+    );
+  }
+
+  /**
+   * Sends what is new to the kitchen as one ticket. Items already sent are
+   * never sent again.
+   */
+  async send(actor: AuthContext, orderId: string): Promise<Order> {
+    return this.change(actor, orderId, async (trx, order) => {
+      const fresh = await trx
+        .selectFrom('order_items')
+        .selectAll()
+        .where('order_id', '=', orderId)
+        .where('status', '=', 'active')
+        .where('kot_id', 'is', null)
+        .orderBy('position')
+        .execute();
+      if (fresh.length === 0) {
+        throw new ApiException(
+          409,
+          'NOTHING_TO_SEND',
+          'There is nothing new to send to the kitchen.',
+        );
+      }
+      const kot = await this.ticket(trx, actor, order, 'new', null);
+      await trx
+        .insertInto('kot_items')
+        .values(
+          fresh.map((item) => ({
+            tenant_id: actor.tenantId,
+            kot_id: kot.id,
+            order_item_id: item.id,
+            name: item.name,
+            detail: itemDetail(item),
+            note: item.note,
+            quantity: item.quantity,
+          })),
+        )
+        .execute();
+      await trx
+        .updateTable('order_items')
+        .set({ kot_id: kot.id, sent_at: sql<Date>`now()` })
+        .where(
+          'id',
+          'in',
+          fresh.map((item) => item.id),
+        )
+        .execute();
+      // New work for the kitchen: an order that was ready or served is in progress again.
+      if (['open', 'ready', 'served'].includes(order.status)) {
+        await this.setStatus(trx, actor, order, 'confirmed');
+      }
+      await this.event(trx, actor, orderId, 'sent_to_kitchen', {
+        ticket: kot.number,
+        items: fresh.map((item) => ({
+          name: item.name,
+          quantity: item.quantity,
+        })),
+      });
+    });
+  }
+
+  /** Moves an order on: preparing, ready, served, completed. Only steps that make sense are allowed. */
+  async moveTo(
+    actor: AuthContext,
+    orderId: string,
+    status: OrderStatus,
+  ): Promise<Order> {
+    return this.change(actor, orderId, async (trx, order) => {
+      if (order.status === status) return;
+      const allowed = NEXT[order.status] ?? [];
+      const dineIn = order.order_type === 'dine_in';
+      // Food eaten here is served before the order is done; food taken away is handed over when ready.
+      const ok =
+        allowed.includes(status) &&
+        !(status === 'served' && !dineIn) &&
+        !(status === 'completed' && order.status === 'ready' && dineIn);
+      if (!ok) {
+        throw new ApiException(
+          409,
+          'STATUS_NOT_ALLOWED',
+          `An order that is ${STATUS_WORDS[order.status]} cannot be marked ${STATUS_WORDS[status]}.`,
+        );
+      }
+      if (status === 'completed') await this.assertSettled(trx, order);
+      await this.setStatus(trx, actor, order, status);
+    });
+  }
+
+  async setPriority(
+    actor: AuthContext,
+    orderId: string,
+    priority: 'normal' | 'urgent',
+  ): Promise<Order> {
+    return this.change(actor, orderId, async (trx, order) => {
+      if (order.priority === priority) return;
+      await trx
+        .updateTable('orders')
+        .set({ priority })
+        .where('id', '=', orderId)
+        .execute();
+      await this.event(trx, actor, orderId, 'priority_changed', {
+        from: order.priority,
+        to: priority,
+      });
+    });
+  }
+
+  /**
+   * Cancels an order. It is kept, with the reason. Before anything went to
+   * the kitchen anyone who takes orders may cancel; after that only a manager
+   * or owner. An order whose bill holds money goes through a refund instead.
+   */
+  async cancel(
+    actor: AuthContext,
+    orderId: string,
+    reason: string,
+  ): Promise<Order> {
+    return this.change(actor, orderId, async (trx, order) => {
+      const sent = await trx
+        .selectFrom('order_items')
+        .selectAll()
+        .where('order_id', '=', orderId)
+        .where('status', '=', 'active')
+        .where('kot_id', 'is not', null)
+        .orderBy('position')
+        .execute();
+      if (sent.length > 0) {
+        this.assertOverride(
+          actor,
+          'Only a manager or owner can cancel an order that was sent to the kitchen.',
+        );
+      }
+      if (order.bill_id) {
+        const bill = await trx
+          .selectFrom('bills')
+          .select([
+            'id',
+            'status',
+            'paid_paise',
+            'refunded_paise',
+            'invoice_number',
+          ])
+          .where('id', '=', order.bill_id)
+          .forUpdate()
+          .executeTakeFirstOrThrow();
+        if (bill.paid_paise - bill.refunded_paise > 0) {
+          throw new ApiException(
+            409,
+            'ORDER_PAID',
+            'This order has been paid for. Refund the bill first.',
+          );
+        }
+        if (bill.status === 'draft') {
+          await trx
+            .updateTable('bills')
+            .set({
+              status: 'cancelled',
+              cancelled_at: new Date(),
+              cancelled_by: actor.userId,
+              cancel_reason: `Order cancelled: ${reason}`.slice(0, 200),
+            })
+            .where('id', '=', bill.id)
+            .execute();
+        } else if (bill.status !== 'cancelled') {
+          throw new ApiException(
+            409,
+            'ORDER_BILLED',
+            `Bill ${bill.invoice_number ?? ''} has been issued for this order. Cancel the bill first.`,
+          );
+        }
+      }
+      if (sent.length > 0) {
+        // The kitchen is told to stop: one ticket that takes back everything it was sent.
+        await this.cancelTicket(
+          trx,
+          actor,
+          order,
+          reason,
+          sent.map((item) => ({ item, quantity: item.quantity })),
+        );
+      }
+      await trx
+        .updateTable('orders')
+        .set({
+          status: 'cancelled',
+          cancelled_at: new Date(),
+          cancelled_by: actor.userId,
+          cancel_reason: reason,
+        })
+        .where('id', '=', orderId)
+        .execute();
+      await this.event(trx, actor, orderId, 'cancelled', {
+        from: order.status,
+        reason,
+      });
+      await this.bills.audit(trx, actor, 'order.cancelled', {
+        orderId,
+        outletId: order.outlet_id,
+        orderNumber: order.seq,
+        afterKitchen: sent.length > 0,
+        reason,
+      });
+    });
+  }
+
+  /**
+   * Makes the bill of an order, for a person who may bill. Everything on the
+   * order must have gone to the kitchen first, so nothing is charged that was
+   * never made. Asking again returns the same bill.
+   */
+  async bill(actor: AuthContext, orderId: string): Promise<Order> {
+    return this.change(actor, orderId, async (trx, order, config) => {
+      const items = await trx
+        .selectFrom('order_items')
+        .select(['id', 'kot_id'])
+        .where('order_id', '=', orderId)
+        .where('status', '=', 'active')
+        .execute();
+      if (items.length === 0) {
+        throw new ApiException(
+          409,
+          'ORDER_EMPTY',
+          'Add an item to the order first.',
+        );
+      }
+      if (items.some((item) => !item.kot_id)) {
+        throw new ApiException(
+          409,
+          'ORDER_HAS_UNSENT',
+          'Some items have not been sent to the kitchen. Send them, or take them off, before making the bill.',
+        );
+      }
+      const existing = order.bill_id
+        ? await trx
+            .selectFrom('bills')
+            .select(['id', 'status'])
+            .where('id', '=', order.bill_id)
+            .forUpdate()
+            .executeTakeFirst()
+        : undefined;
+      if (
+        existing &&
+        existing.status !== 'cancelled' &&
+        existing.status !== 'draft'
+      ) {
+        return;
+      }
+      const bill = await this.bills.syncFromOrder(
+        trx,
+        actor,
+        order,
+        existing?.status === 'draft' ? existing.id : null,
+        config,
+      );
+      if (bill.id !== order.bill_id) {
+        await trx
+          .updateTable('orders')
+          .set({ bill_id: bill.id })
+          .where('id', '=', orderId)
+          .execute();
+        await this.event(trx, actor, orderId, 'billed', {
+          totalPaise: bill.total_paise,
+        });
+      }
+    });
+  }
+
+  // --- Helpers ---------------------------------------------------------------
+
+  /**
+   * Runs a change on an order that is still being served: checks the person
+   * may work at its outlet, locks the order so two people cannot change it at
+   * once, and with `items` refuses once its bill has been issued.
+   */
+  async change(
+    actor: AuthContext,
+    orderId: string,
+    work: (trx: Trx, order: OrderRow, config: BillConfig) => Promise<void>,
+    options: { items?: boolean } = {},
+  ): Promise<Order> {
+    const header = await this.tenantDb.run((trx) =>
+      this.find(trx, actor, orderId),
+    );
+    const config = await this.bills.config(header.outlet_id);
+    return this.tenantDb.run(async (trx) => {
+      const order = await this.lock(trx, orderId);
+      this.assertLive(order);
+      if (options.items && order.bill_id) {
+        const bill = await trx
+          .selectFrom('bills')
+          .select(['status', 'invoice_number'])
+          .where('id', '=', order.bill_id)
+          .executeTakeFirstOrThrow();
+        if (bill.status !== 'draft' && bill.status !== 'cancelled') {
+          throw new ApiException(
+            409,
+            'ORDER_BILLED',
+            `Bill ${bill.invoice_number ?? ''} has been issued for this order, so its items cannot be changed. Start a new order for anything more.`,
+          );
+        }
+      }
+      await work(trx, order, config);
+      let fresh = await trx
+        .selectFrom('orders')
+        .selectAll()
+        .where('id', '=', orderId)
+        .executeTakeFirstOrThrow();
+      if (
+        options.items &&
+        fresh.bill_id &&
+        LIVE_STATUSES.includes(fresh.status)
+      ) {
+        // A bill not yet issued follows the order.
+        const bill = await trx
+          .selectFrom('bills')
+          .select('status')
+          .where('id', '=', fresh.bill_id)
+          .executeTakeFirstOrThrow();
+        if (bill.status === 'draft') {
+          await this.bills.syncFromOrder(
+            trx,
+            actor,
+            fresh,
+            fresh.bill_id,
+            config,
+          );
+        }
+      }
+      if (await this.finishIfPaid(trx, actor, fresh)) {
+        fresh = await trx
+          .selectFrom('orders')
+          .selectAll()
+          .where('id', '=', orderId)
+          .executeTakeFirstOrThrow();
+      }
+      return this.toOrder(trx, fresh, config);
+    });
+  }
+
+  lock(trx: Trx, orderId: string): Promise<OrderRow> {
+    return trx
+      .selectFrom('orders')
+      .selectAll()
+      .where('id', '=', orderId)
+      .forUpdate()
+      .executeTakeFirstOrThrow();
+  }
+
+  assertLive(order: OrderRow): void {
+    if (!LIVE_STATUSES.includes(order.status)) {
+      throw new ApiException(
+        409,
+        'ORDER_CLOSED',
+        `This order is ${STATUS_WORDS[order.status]} and cannot be changed.`,
+      );
+    }
+  }
+
+  mayOverride(actor: AuthContext): boolean {
+    return permissionsFor(actor.role).includes('orders.override');
+  }
+
+  assertOverride(actor: AuthContext, message: string): void {
+    if (!this.mayOverride(actor)) {
+      throw new ApiException(403, 'FORBIDDEN', message);
+    }
+  }
+
+  /** An order the person may work with: in their restaurant and at an outlet they are assigned to. */
+  async find(trx: Trx, actor: AuthContext, orderId: string): Promise<OrderRow> {
+    const order = await trx
+      .selectFrom('orders')
+      .selectAll()
+      .where('id', '=', orderId)
+      .executeTakeFirst();
+    if (!order) throw notFound();
+    await this.outletAccess.assertIn(trx, actor, order.outlet_id);
+    return order;
+  }
+
+  async event(
+    trx: Trx,
+    actor: AuthContext,
+    orderId: string,
+    type: string,
+    detail: Record<string, unknown>,
+  ): Promise<void> {
+    await trx
+      .insertInto('order_events')
+      .values({
+        tenant_id: actor.tenantId,
+        order_id: orderId,
+        type,
+        detail: JSON.stringify(detail),
+        created_by: actor.userId,
+      })
+      .execute();
+  }
+
+  async setStatus(
+    trx: Trx,
+    actor: AuthContext,
+    order: OrderRow,
+    status: OrderStatus,
+  ): Promise<void> {
+    await trx
+      .updateTable('orders')
+      .set({
+        status,
+        completed_at: status === 'completed' ? new Date() : undefined,
+      })
+      .where('id', '=', order.id)
+      .execute();
+    await this.event(trx, actor, order.id, 'status_changed', {
+      from: order.status,
+      to: status,
+    });
+  }
+
+  /** An order that is paid for is done as soon as the food has gone out. */
+  private async finishIfPaid(
+    trx: Trx,
+    actor: AuthContext,
+    order: OrderRow,
+  ): Promise<boolean> {
+    const out =
+      order.status === 'served' ||
+      (order.status === 'ready' && order.order_type !== 'dine_in');
+    if (!out || !order.bill_id) return false;
+    const bill = await trx
+      .selectFrom('bills')
+      .select('status')
+      .where('id', '=', order.bill_id)
+      .executeTakeFirst();
+    if (bill?.status !== 'paid') return false;
+    await this.setStatus(trx, actor, order, 'completed');
+    return true;
+  }
+
+  /** An order is done only when nothing is owed on it. */
+  private async assertSettled(trx: Trx, order: OrderRow): Promise<void> {
+    const bill = order.bill_id
+      ? await trx
+          .selectFrom('bills')
+          .select(['status'])
+          .where('id', '=', order.bill_id)
+          .executeTakeFirst()
+      : undefined;
+    if (bill?.status === 'paid') return;
+    const charged = await trx
+      .selectFrom('order_items')
+      .select((eb) =>
+        eb.fn.sum<string>(sql`unit_price_paise * quantity`).as('amount'),
+      )
+      .where('order_id', '=', order.id)
+      .where('status', '=', 'active')
+      .executeTakeFirst();
+    if (Number(charged?.amount ?? 0) === 0) return;
+    throw new ApiException(
+      409,
+      'ORDER_NOT_PAID',
+      'Take the payment before completing this order.',
+    );
+  }
+
+  /** A new ticket for the kitchen, numbered within the order. */
+  private async ticket(
+    trx: Trx,
+    actor: AuthContext,
+    order: OrderRow,
+    kind: 'new' | 'cancel',
+    reason: string | null,
+  ) {
+    const last = await trx
+      .selectFrom('kots')
+      .select((eb) => eb.fn.max('number').as('max'))
+      .where('order_id', '=', order.id)
+      .executeTakeFirst();
+    return trx
+      .insertInto('kots')
+      .values({
+        tenant_id: actor.tenantId,
+        outlet_id: order.outlet_id,
+        order_id: order.id,
+        number: (last?.max ?? 0) + 1,
+        kind,
+        reason,
+        created_by: actor.userId,
+      })
+      .returning(['id', 'number'])
+      .executeTakeFirstOrThrow();
+  }
+
+  /** Tells the kitchen to stop making something it was sent. The first ticket is left as it is. */
+  private async cancelTicket(
+    trx: Trx,
+    actor: AuthContext,
+    order: OrderRow,
+    reason: string,
+    taken: { item: ItemRow; quantity: number }[],
+  ): Promise<void> {
+    const kot = await this.ticket(trx, actor, order, 'cancel', reason);
+    await trx
+      .insertInto('kot_items')
+      .values(
+        taken.map(({ item, quantity }) => ({
+          tenant_id: actor.tenantId,
+          kot_id: kot.id,
+          order_item_id: item.id,
+          name: item.name,
+          detail: itemDetail(item),
+          note: item.note,
+          quantity,
+        })),
+      )
+      .execute();
+  }
+
+  private snapshot(item: ItemRow) {
+    return {
+      item_id: item.item_id,
+      variant_id: item.variant_id,
+      name: item.name,
+      variant_name: item.variant_name,
+      code: item.code,
+      food_type: item.food_type,
+      hsn_code: item.hsn_code,
+      tax_rate_bps: item.tax_rate_bps,
+      tax_name: item.tax_name,
+      modifiers: JSON.stringify(item.modifiers),
+      merge_key: item.merge_key,
+      unit_price_paise: item.unit_price_paise,
+    };
+  }
+
+  /** Checks the items against the outlet's menu and copies their names, prices and GST. */
+  private async resolve(
+    actor: AuthContext,
+    outletId: string,
+    orderType: OrderRow['order_type'],
+    items: OrderItemInput[],
+  ) {
+    if (items.length === 0) return [];
+    const menu = await this.outletMenu.outletMenu(actor, outletId, orderType);
+    return items.map((input) => {
+      const line = resolveMenuLine(menu, orderType, input);
+      return {
+        item_id: line.item.id,
+        variant_id: line.variant?.id ?? null,
+        name: line.item.name,
+        variant_name: line.variant?.name ?? null,
+        code: line.item.code,
+        food_type: line.item.foodType,
+        hsn_code: line.item.hsnCode,
+        tax_rate_bps: line.item.tax.rateBps,
+        tax_name: line.item.tax.name,
+        modifiers: JSON.stringify(line.modifiers),
+        merge_key: line.mergeKey,
+        unit_price_paise: line.unitPrice,
+        quantity: input.quantity ?? 1,
+        note: input.note ?? null,
+      };
+    });
+  }
+
+  /** Puts items on an order. The same thing asked for again, and not yet sent, adds to the quantity. */
+  private async insertItems(
+    trx: Trx,
+    actor: AuthContext,
+    orderId: string,
+    lines: Awaited<ReturnType<OrdersService['resolve']>>,
+  ): Promise<void> {
+    for (const line of lines) {
+      const same = await trx
+        .selectFrom('order_items')
+        .select(['id', 'quantity'])
+        .where('order_id', '=', orderId)
+        .where('merge_key', '=', line.merge_key)
+        .where('unit_price_paise', '=', line.unit_price_paise)
+        .where('status', '=', 'active')
+        .where('kot_id', 'is', null)
+        .where((eb) =>
+          line.note === null
+            ? eb('note', 'is', null)
+            : eb('note', '=', line.note),
+        )
+        .executeTakeFirst();
+      if (same) {
+        if (same.quantity + line.quantity > 999) {
+          throw fieldError('quantity', 'Enter 999 or less.');
+        }
+        await trx
+          .updateTable('order_items')
+          .set({ quantity: same.quantity + line.quantity })
+          .where('id', '=', same.id)
+          .execute();
+        continue;
+      }
+      const last = await trx
+        .selectFrom('order_items')
+        .select((eb) => eb.fn.max('position').as('max'))
+        .where('order_id', '=', orderId)
+        .executeTakeFirst();
+      await trx
+        .insertInto('order_items')
+        .values({
+          tenant_id: actor.tenantId,
+          order_id: orderId,
+          ...line,
+          position: (last?.max ?? 0) + 1,
+          added_by: actor.userId,
+        })
+        .execute();
+    }
+    await this.event(trx, actor, orderId, 'items_added', {
+      items: lines.map((line) => ({
+        name: line.name,
+        quantity: line.quantity,
+      })),
+    });
+  }
+
+  private async item(
+    trx: Trx,
+    orderId: string,
+    itemId: string,
+  ): Promise<ItemRow> {
+    const item = await trx
+      .selectFrom('order_items')
+      .selectAll()
+      .where('id', '=', itemId)
+      .where('order_id', '=', orderId)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!item) {
+      throw new ApiException(
+        404,
+        'NOT_FOUND',
+        'This item is not on the order.',
+      );
+    }
+    return item;
+  }
+
+  /**
+   * The table, waiter, customer and delivery details of an order, checked:
+   * the table and the waiter must belong to the outlet, the customer to the
+   * restaurant. Only what was sent is returned, so nothing else is touched.
+   */
+  private async header(
+    trx: Trx,
+    actor: AuthContext,
+    outletId: string,
+    orderType: OrderRow['order_type'],
+    input: UpdateOrderInput,
+    current?: OrderRow,
+  ) {
+    const head: {
+      table_id?: string | null;
+      table_name?: string | null;
+      guests?: number | null;
+      waiter_id?: string | null;
+      customer_id?: string | null;
+      customer_name?: string | null;
+      customer_phone?: string | null;
+      delivery_address?: string | null;
+      delivery_notes?: string | null;
+      notes?: string | null;
+    } = {
+      guests: input.guests,
+      customer_name: input.customerName,
+      customer_phone: input.customerPhone,
+      delivery_address: input.deliveryAddress,
+      delivery_notes: input.deliveryNotes,
+      notes: input.notes,
+    };
+    if (input.tableId !== undefined) {
+      if (input.tableId === null) {
+        head.table_id = null;
+        head.table_name = null;
+      } else {
+        if (orderType !== 'dine_in') {
+          throw fieldError('tableId', 'Only a dine-in order has a table.');
+        }
+        const table = await trx
+          .selectFrom('dining_tables')
+          .select(['id', 'name', 'status'])
+          .where('id', '=', input.tableId)
+          .where('outlet_id', '=', outletId)
+          .executeTakeFirst();
+        if (!table) {
+          throw fieldError('tableId', 'This table is not at this outlet.');
+        }
+        if (table.status !== 'active' && table.id !== current?.table_id) {
+          throw fieldError('tableId', `${table.name} is not in use.`);
+        }
+        head.table_id = table.id;
+        head.table_name = table.name;
+      }
+    }
+    if (input.waiterId !== undefined) {
+      if (input.waiterId !== null) {
+        const waiter = await trx
+          .selectFrom('users')
+          .select(['id', 'role', 'status'])
+          .where('id', '=', input.waiterId)
+          .executeTakeFirst();
+        const assigned =
+          waiter &&
+          (waiter.role === 'owner' ||
+            (await trx
+              .selectFrom('user_outlets')
+              .select('user_id')
+              .where('user_id', '=', waiter.id)
+              .where('outlet_id', '=', outletId)
+              .executeTakeFirst()));
+        if (!waiter || waiter.status !== 'active' || !assigned) {
+          throw fieldError(
+            'waiterId',
+            'This person does not work at this outlet.',
+          );
+        }
+      }
+      head.waiter_id = input.waiterId;
+    }
+    if (input.customerId !== undefined) {
+      if (input.customerId === null) {
+        head.customer_id = null;
+      } else {
+        const customer = await trx
+          .selectFrom('customers')
+          .select(['id', 'name', 'phone', 'address'])
+          .where('id', '=', input.customerId)
+          .executeTakeFirst();
+        if (!customer) throw fieldError('customerId', 'Customer not found.');
+        head.customer_id = customer.id;
+        // Typed details win; the saved ones fill what was left empty.
+        head.customer_name = input.customerName ?? customer.name;
+        head.customer_phone = input.customerPhone ?? customer.phone;
+        if (
+          orderType === 'delivery' &&
+          !input.deliveryAddress &&
+          customer.address
+        ) {
+          head.delivery_address = current?.delivery_address ?? customer.address;
+        }
+      }
+    }
+    return head;
+  }
+
+  /** What the bill would come to before any discount. */
+  private estimate(
+    items: ItemRow[],
+    order: Pick<OrderRow, 'order_type'>,
+    config: BillConfig,
+  ) {
+    const amounts = calculateBill({
+      lines: items.map((item) => ({
+        id: item.id,
+        unitPricePaise: item.unit_price_paise,
+        quantity: item.quantity,
+        taxRateBps: item.tax_rate_bps,
+        discount: null,
+        void: item.status === 'cancelled',
+      })),
+      billDiscount: null,
+      serviceChargeBps: config.serviceChargeOrderTypes.includes(
+        order.order_type,
+      )
+        ? config.serviceChargeBps
+        : 0,
+      pricesIncludeTax: config.pricesIncludeTax,
+      chargeTax: config.chargeTax,
+      roundToRupee: config.roundToRupee,
+    });
+    return {
+      grossPaise: amounts.grossPaise,
+      serviceChargePaise: amounts.serviceChargePaise,
+      taxPaise: amounts.cgstPaise + amounts.sgstPaise,
+      roundOffPaise: amounts.roundOffPaise,
+      totalPaise: amounts.totalPaise,
+    };
+  }
+
+  async summaries(
+    trx: Trx,
+    rows: OrderRow[],
+    config: BillConfig,
+  ): Promise<OrderSummary[]> {
+    if (rows.length === 0) return [];
+    const ids = rows.map((row) => row.id);
+    const items = await trx
+      .selectFrom('order_items')
+      .selectAll()
+      .where('order_id', 'in', ids)
+      .execute();
+    const people = await this.names(
+      trx,
+      rows.flatMap((row) => [row.created_by, row.waiter_id]),
+    );
+    const billIds = rows
+      .map((row) => row.bill_id)
+      .filter((id): id is string => !!id);
+    const bills =
+      billIds.length === 0
+        ? []
+        : await trx
+            .selectFrom('bills')
+            .select([
+              'id',
+              'status',
+              'invoice_number',
+              'total_paise',
+              'paid_paise',
+            ])
+            .where('id', 'in', billIds)
+            .execute();
+    return rows.map((row) =>
+      this.toSummary(
+        row,
+        items.filter((item) => item.order_id === row.id),
+        people,
+        bills.find((bill) => bill.id === row.bill_id),
+        config,
+      ),
+    );
+  }
+
+  private async names(trx: Trx, ids: (string | null)[]) {
+    const wanted = [...new Set(ids.filter((id): id is string => !!id))];
+    if (wanted.length === 0) return new Map<string, string>();
+    const rows = await trx
+      .selectFrom('users')
+      .select(['id', 'name'])
+      .where('id', 'in', wanted)
+      .execute();
+    return new Map(rows.map((row) => [row.id, row.name]));
+  }
+
+  private toSummary(
+    row: OrderRow,
+    items: ItemRow[],
+    people: Map<string, string>,
+    bill:
+      | {
+          id: string;
+          status: string;
+          invoice_number: string | null;
+          total_paise: number;
+          paid_paise: number;
+        }
+      | undefined,
+    config: BillConfig,
+  ): OrderSummary {
+    const active = items.filter((item) => item.status === 'active');
+    return {
+      id: row.id,
+      outletId: row.outlet_id,
+      number: row.seq,
+      businessDate: row.business_date,
+      orderType: row.order_type,
+      status: row.status,
+      priority: row.priority,
+      table:
+        row.table_id && row.table_name
+          ? { id: row.table_id, name: row.table_name }
+          : null,
+      guests: row.guests,
+      waiter: row.waiter_id
+        ? { id: row.waiter_id, name: people.get(row.waiter_id) ?? '' }
+        : null,
+      customerId: row.customer_id,
+      customerName: row.customer_name,
+      customerPhone: row.customer_phone,
+      itemCount: active.reduce((sum, item) => sum + item.quantity, 0),
+      unsentCount: active
+        .filter((item) => !item.kot_id)
+        .reduce((sum, item) => sum + item.quantity, 0),
+      totalPaise: this.estimate(items, row, config).totalPaise,
+      bill: bill
+        ? {
+            id: bill.id,
+            status: bill.status,
+            invoiceNumber: bill.invoice_number,
+            totalPaise: bill.total_paise,
+            duePaise: bill.total_paise - bill.paid_paise,
+          }
+        : null,
+      createdAt: row.created_at.toISOString(),
+      createdByName: people.get(row.created_by) ?? '',
+    };
+  }
+
+  async toOrder(trx: Trx, row: OrderRow, config: BillConfig): Promise<Order> {
+    const items = await trx
+      .selectFrom('order_items')
+      .selectAll()
+      .where('order_id', '=', row.id)
+      .orderBy('position')
+      .execute();
+    const kots = await trx
+      .selectFrom('kots')
+      .selectAll()
+      .where('order_id', '=', row.id)
+      .orderBy('number')
+      .execute();
+    const kotItems =
+      kots.length === 0
+        ? []
+        : await trx
+            .selectFrom('kot_items')
+            .selectAll()
+            .where(
+              'kot_id',
+              'in',
+              kots.map((kot) => kot.id),
+            )
+            .execute();
+    const events = await trx
+      .selectFrom('order_events')
+      .selectAll()
+      .where('order_id', '=', row.id)
+      .orderBy('created_at')
+      .execute();
+    const people = await this.names(trx, [
+      row.created_by,
+      row.waiter_id,
+      row.cancelled_by,
+      ...kots.map((kot) => kot.created_by),
+      ...events.map((event) => event.created_by),
+    ]);
+    const bill = row.bill_id
+      ? await trx
+          .selectFrom('bills')
+          .select([
+            'id',
+            'status',
+            'invoice_number',
+            'total_paise',
+            'paid_paise',
+          ])
+          .where('id', '=', row.bill_id)
+          .executeTakeFirst()
+      : undefined;
+    const linked = async (id: string | null) => {
+      if (!id) return null;
+      const other = await trx
+        .selectFrom('orders')
+        .select(['id', 'seq'])
+        .where('id', '=', id)
+        .executeTakeFirst();
+      return other ? { id: other.id, number: other.seq } : null;
+    };
+    const kotNumber = new Map(kots.map((kot) => [kot.id, kot.number]));
+    return {
+      ...this.toSummary(row, items, people, bill, config),
+      deliveryAddress: row.delivery_address,
+      deliveryNotes: row.delivery_notes,
+      notes: row.notes,
+      items: items.map((item) => ({
+        id: item.id,
+        itemId: item.item_id,
+        variantId: item.variant_id,
+        name: item.name,
+        variantName: item.variant_name,
+        foodType: item.food_type,
+        modifiers: (item.modifiers as ModifierSnapshot[]).map((m) => ({
+          groupName: m.groupName,
+          name: m.name,
+          pricePaise: m.pricePaise,
+        })),
+        unitPricePaise: item.unit_price_paise,
+        quantity: item.quantity,
+        note: item.note,
+        status: item.status,
+        cancelReason: item.cancel_reason,
+        sent: item.kot_id !== null,
+        kotNumber: item.kot_id ? (kotNumber.get(item.kot_id) ?? null) : null,
+        amountPaise:
+          item.status === 'active' ? item.unit_price_paise * item.quantity : 0,
+      })),
+      kots: kots.map((kot) => ({
+        id: kot.id,
+        number: kot.number,
+        kind: kot.kind,
+        reason: kot.reason,
+        createdAt: kot.created_at.toISOString(),
+        createdByName: people.get(kot.created_by) ?? '',
+        items: kotItems
+          .filter((item) => item.kot_id === kot.id)
+          .map((item) => ({
+            name: item.name,
+            detail: item.detail,
+            note: item.note,
+            quantity: item.quantity,
+          })),
+      })),
+      amounts: this.estimate(items, row, config),
+      mergedInto: await linked(row.merged_into),
+      splitFrom: await linked(row.split_from),
+      cancelReason: row.cancel_reason,
+      cancelledAt: row.cancelled_at?.toISOString() ?? null,
+      cancelledByName: row.cancelled_by
+        ? (people.get(row.cancelled_by) ?? null)
+        : null,
+      events: events.map((event) => ({
+        type: event.type,
+        at: event.created_at.toISOString(),
+        byName: people.get(event.created_by) ?? '',
+        detail: event.detail as Record<string, unknown>,
+      })),
+    };
+  }
+}

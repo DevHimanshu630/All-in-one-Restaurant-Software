@@ -163,6 +163,9 @@ export class PaymentsService {
             .where('id', '=', bill.id)
             .returningAll()
             .executeTakeFirstOrThrow();
+          if (fresh.status === 'paid') {
+            await this.bills.completeOrderIfServed(trx, actor, fresh);
+          }
           await this.bills.audit(trx, actor, 'bill.payment_recorded', {
             billId: bill.id,
             outletId: bill.outlet_id,
