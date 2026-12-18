@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Search, ShoppingBag } from "lucide-react";
+import { Plus, Search, ShoppingBag, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FoodMark } from "@/components/menu/food-mark";
 import { RequirePermission } from "@/components/session/require-permission";
@@ -46,6 +46,7 @@ type Asking =
   | { kind: "line-discount"; line: BillLine }
   | { kind: "bill-discount" }
   | { kind: "void"; line: BillLine }
+  | { kind: "reduce"; line: BillLine; quantity: number }
   | { kind: "service" }
   | { kind: "customer" }
   | { kind: "cancel" };
@@ -53,7 +54,7 @@ type Asking =
 const billKey = (outletId: string) => `rms.pos.bill.${outletId}`;
 const errorText = (error: unknown) => (error instanceof ApiError ? (error.details[0]?.message ?? error.message) : "Something went wrong. Please try again.");
 
-function ItemCard({ item, count, onPick }: { item: OutletMenuItem; count: number; onPick: () => void }) {
+function ItemCard({ item, count, active, onPick }: { item: OutletMenuItem; count: number; /** Marked as the one Enter will add. */ active: boolean; onPick: () => void }) {
   const reason = item.available ? undefined : item.unavailableReason === "sold_out" ? "Sold out" : "Not served now";
   return (
     <button
@@ -65,7 +66,9 @@ function ItemCard({ item, count, onPick }: { item: OutletMenuItem; count: number
         "relative flex min-h-24 flex-col justify-between gap-2 overflow-hidden rounded-card border bg-surface p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand",
         item.available ? "border-line hover:border-brand/60 hover:bg-brand-soft/40 active:bg-brand-soft" : "cursor-not-allowed border-line/70 opacity-60",
         count > 0 && "border-brand/60",
+        active && "border-brand ring-2 ring-brand/40",
       )}
+      data-active={active || undefined}
     >
       <span className="flex items-start gap-2.5">
         {item.image && (
@@ -104,7 +107,13 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
   const [menuFailed, setMenuFailed] = useState(false);
   const [menuReload, setMenuReload] = useState(0);
   const [categoryId, setCategoryId] = useState<string>();
-  const [search, setSearch] = useState("");
+  const [search, setSearchText] = useState("");
+  /** Which search result the arrow keys are on. */
+  const [cursor, setCursor] = useState(0);
+  const setSearch = (text: string) => {
+    setSearchText(text);
+    setCursor(0);
+  };
   const [asking, setAsking] = useState<Asking>();
   const [notice, setNotice] = useState<string>();
   const [pending, setPending] = useState(0);
@@ -302,7 +311,16 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
   const allItems = menu?.categories.flatMap((c) => c.items) ?? [];
   const query = search.trim();
   const shown = query !== "" ? searchItems(allItems, query) : categoryId ? (menu?.categories.find((c) => c.id === categoryId)?.items ?? []) : allItems;
-  const firstMatch = shown.find((item) => item.available);
+  const matches = query !== "" ? shown.filter((item) => item.available) : [];
+  const firstMatch = matches[Math.min(cursor, matches.length - 1)];
+  const moveCursor = (by: number) => matches.length > 0 && setCursor((now) => (Math.min(now, matches.length - 1) + by + matches.length) % matches.length);
+  const changeQuantity = (line: BillLine, quantity: number) => {
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999) return setNotice("Enter a whole number from 1 to 999. To take an item off the bill, use remove.");
+    if (quantity === line.quantity) return;
+    // Fewer of something the kitchen has seen is a void of the rest: it needs a reason.
+    if (line.sentToKitchen && quantity < line.quantity) return setAsking({ kind: "reduce", line, quantity });
+    void run((now) => (now ? updateBillLine(now.id, line.id, { quantity }) : Promise.resolve(now)));
+  };
   const drafts = bills.filter((b) => b.status === "draft");
   const units = bill ? unitsOn(bill) : 0;
   const quiet = (work: (now: Bill) => Promise<Bill | undefined>) => run((now) => (now ? work(now) : Promise.resolve(now)), true);
@@ -348,12 +366,30 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
                   setSearch("");
                 }
                 if (e.key === "Escape") setSearch("");
+                if (query !== "" && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                  e.preventDefault();
+                  moveCursor(e.key === "ArrowDown" ? 1 : -1);
+                }
               }}
               placeholder="Search by name or short code"
               autoComplete="off"
               className="h-full min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-muted/70"
             />
-            <kbd className="hidden rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-muted lg:block">/</kbd>
+            {search !== "" ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setSearch("");
+                  searchRef.current?.focus();
+                }}
+                className="-mr-1.5 flex size-9 shrink-0 items-center justify-center rounded-control text-muted hover:bg-canvas hover:text-ink focus-visible:outline-2 focus-visible:outline-brand"
+              >
+                <X aria-hidden className="size-[18px]" />
+              </button>
+            ) : (
+              <kbd className="hidden rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-muted lg:block">/</kbd>
+            )}
           </label>
           {query === "" && (menu?.categories.length ?? 0) > 1 && (
             <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-wrap lg:px-0" role="group" aria-label="Categories">
@@ -389,19 +425,19 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
             <Spinner label="Loading the menu" />
           ) : shown.length === 0 ? (
             <div className="rounded-card border border-line bg-surface p-10 text-center">
-              <p className="font-medium text-ink">{allItems.length === 0 ? `Nothing is on the ${CHANNEL_LABELS[orderType].toLowerCase()} menu of ${outletName}` : "No item matches"}</p>
+              <p className="font-medium text-ink">{allItems.length === 0 ? `Nothing is on the ${CHANNEL_LABELS[orderType].toLowerCase()} menu of ${outletName}` : "No items found"}</p>
               <p className="mt-1 text-sm text-muted">{allItems.length === 0 ? "Items appear here once the menu is set up for this outlet." : "Try a different name or short code."}</p>
             </div>
           ) : (
             <>
               {query !== "" && firstMatch && (
                 <p className="mb-3 text-sm text-muted">
-                  Press <kbd className="rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[11px]">Enter</kbd> to add {firstMatch.name}.
+                  Press <kbd className="rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[11px]">Enter</kbd> to add {firstMatch.name}.{matches.length > 1 && " Use ↑ and ↓ to choose another."}
                 </p>
               )}
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
                 {shown.map((item) => (
-                  <ItemCard key={item.id} item={item} count={counts.get(item.id) ?? 0} onPick={() => pick(item)} />
+                  <ItemCard key={item.id} item={item} count={counts.get(item.id) ?? 0} active={item === firstMatch} onPick={() => pick(item)} />
                 ))}
               </div>
             </>
@@ -418,7 +454,7 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
           busy={pending > 0}
           onOrderType={changeOrderType}
           onTable={changeTable}
-          onQuantity={(line, quantity) => void run((now) => (now ? updateBillLine(now.id, line.id, { quantity }) : Promise.resolve(now)))}
+          onQuantity={changeQuantity}
           onRemove={removeLine}
           onLineDiscount={(line) => setAsking({ kind: "line-discount", line })}
           onBillDiscount={() => setAsking({ kind: "bill-discount" })}
@@ -480,6 +516,17 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
           danger
           onClose={() => setAsking(undefined)}
           save={(reason) => quiet((now) => removeBillLine(now.id, asking.line.id, reason))}
+        />
+      )}
+      {asking?.kind === "reduce" && (
+        <ReasonDialog
+          title={`Reduce ${asking.line.name} from ${asking.line.quantity} to ${asking.quantity}?`}
+          description="It was already sent to the kitchen. The change is recorded with your reason."
+          reasons={VOID_REASONS}
+          confirm="Reduce quantity"
+          danger
+          onClose={() => setAsking(undefined)}
+          save={(reason) => quiet((now) => updateBillLine(now.id, asking.line.id, { quantity: asking.quantity, reason }))}
         />
       )}
       {asking?.kind === "service" && (

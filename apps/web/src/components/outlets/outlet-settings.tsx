@@ -43,6 +43,7 @@ interface Values {
   rounding: Rounding;
   serviceCharge: boolean;
   serviceChargePercent: string;
+  serviceChargeOrderTypes: OrderType[];
 }
 
 const toValues = (s: OutletSettings): Values => ({
@@ -54,6 +55,7 @@ const toValues = (s: OutletSettings): Values => ({
   rounding: s.rounding,
   serviceCharge: s.serviceChargePercent > 0,
   serviceChargePercent: s.serviceChargePercent > 0 ? String(s.serviceChargePercent) : "",
+  serviceChargeOrderTypes: s.serviceChargeOrderTypes,
 });
 
 const fromValues = (v: Values): OutletSettings => ({
@@ -64,6 +66,7 @@ const fromValues = (v: Values): OutletSettings => ({
   billFooter: v.billFooter.trim(),
   rounding: v.rounding,
   serviceChargePercent: v.serviceCharge ? Number(v.serviceChargePercent) : 0,
+  serviceChargeOrderTypes: v.serviceChargeOrderTypes,
 });
 
 /** The groups shown as sections, each resettable as a whole. */
@@ -71,7 +74,7 @@ const GROUPS = {
   orderTypes: ["orderTypes"],
   paymentMethods: ["paymentMethods"],
   bill: ["billPrefix", "billHeader", "billFooter", "rounding"],
-  serviceCharge: ["serviceChargePercent"],
+  serviceCharge: ["serviceChargePercent", "serviceChargeOrderTypes"],
 } as const satisfies Record<string, readonly SettingKey[]>;
 type Group = keyof typeof GROUPS;
 
@@ -182,6 +185,7 @@ function SettingsForm({ source }: { source: Source }) {
       paymentMethods: values.paymentMethods.length === 0 ? "Choose at least one payment method." : undefined,
       billPrefix: outletMode ? billPrefixProblem(values.billPrefix) : undefined,
       serviceChargePercent: values.serviceCharge ? serviceChargeProblem(values.serviceChargePercent) : undefined,
+      serviceChargeOrderTypes: values.serviceCharge && values.serviceChargeOrderTypes.length === 0 ? "Choose at least one order type for the service charge." : undefined,
     };
     for (const key of Object.keys(problems) as (keyof Values)[]) if (!problems[key]) delete problems[key];
     setErrors(problems);
@@ -291,7 +295,7 @@ function SettingsForm({ source }: { source: Source }) {
           onChange={(v) => set("serviceCharge", v === "on", "serviceChargePercent")}
           options={[
             { value: "off", label: "No service charge", description: "Bills show only items and tax." },
-            { value: "on", label: "Add a service charge", description: "Added to every new bill; staff can remove it." },
+            { value: "on", label: "Add a service charge", description: "Added to new bills of the order types you choose; staff can remove it." },
           ]}
         />
         {values.serviceCharge && (
@@ -305,6 +309,16 @@ function SettingsForm({ source }: { source: Source }) {
             value={values.serviceChargePercent}
             onChange={(e) => set("serviceChargePercent", e.target.value)}
             error={errors.serviceChargePercent}
+          />
+        )}
+        {values.serviceCharge && (
+          <CheckCards
+            legend="Add it to"
+            name="serviceChargeOrderTypes"
+            options={ORDER_TYPES.filter((type) => values.orderTypes.includes(type.value) || values.serviceChargeOrderTypes.includes(type.value))}
+            value={values.serviceChargeOrderTypes}
+            onChange={(v) => set("serviceChargeOrderTypes", v)}
+            error={errors.serviceChargeOrderTypes}
           />
         )}
       </FormSection>

@@ -44,6 +44,11 @@ const sharedShape = {
     .refine((value) => Number.isInteger(value * 100), {
       error: 'Use at most two decimal places.',
     }),
+  /** The order types the service charge is added to. */
+  serviceChargeOrderTypes: choices(
+    ORDER_TYPES,
+    'Choose at least one order type for the service charge.',
+  ),
 };
 
 const billPrefix = z
@@ -74,6 +79,7 @@ export const BUILT_IN_SETTINGS: SharedSettings = {
   billFooter: 'Thank you. Please visit again.',
   rounding: 'nearest_rupee',
   serviceChargePercent: 0,
+  serviceChargeOrderTypes: ['dine_in'],
 };
 
 /** Every field optional; `null` puts a setting back to its default. */
