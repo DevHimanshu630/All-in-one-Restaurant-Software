@@ -204,6 +204,8 @@ export interface MenuItemsTable {
   /** Hours the item is served, `HH:MM` outlet time; both null for all day. */
   available_from: string | null;
   available_to: string | null;
+  /** Where the photo is in file storage, without the size suffix. */
+  image_key: string | null;
   position: Generated<number>;
   status: Generated<RecordStatus>;
   archived_at: NullableTimestamp;

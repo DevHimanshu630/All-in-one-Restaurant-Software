@@ -11,6 +11,7 @@ import { MailModule } from './mail/mail.module.js';
 import { MenuModule } from './menu/menu.module.js';
 import { OutletsModule } from './outlets/outlets.module.js';
 import { RestaurantModule } from './restaurant/restaurant.module.js';
+import { FilesModule } from './storage/files.module.js';
 import { StaffModule } from './staff/staff.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -28,6 +29,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ConfigModule,
     DatabaseModule,
     CacheModule,
+    FilesModule,
     MailModule,
     AuthModule,
     HealthModule,

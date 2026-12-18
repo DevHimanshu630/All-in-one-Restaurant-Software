@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRate, groupRule, optionsLine, parseRate, parseRupees, priceLabel, priceProblem, priceWithTax, rupeesText, taxLine } from "./menu";
+import { fileUrl, formatRate, groupRule, imageProblem, optionsLine, parseRate, parseRupees, priceLabel, priceProblem, priceWithTax, rupeesText, taxLine } from "./menu";
 
 describe("menu helpers", () => {
   it("shows rates as percentages", () => {
@@ -78,5 +78,18 @@ describe("menu helpers", () => {
     expect(priceLabel({ pricePaise: 24900, variants: [] })).toBe("₹249");
     expect(priceLabel({ pricePaise: 24900, variants: [variant(24900), variant(14900)] })).toBe("From ₹149");
     expect(priceLabel({ pricePaise: 24900, variants: [variant(24900), variant(9900, "inactive")] })).toBe("₹249");
+  });
+
+  it("checks a chosen photo before uploading", () => {
+    expect(imageProblem({ type: "image/jpeg", size: 300_000 })).toBeUndefined();
+    expect(imageProblem({ type: "image/webp", size: 5 * 1024 * 1024 })).toBeUndefined();
+    expect(imageProblem({ type: "image/gif", size: 1000 })).toMatch(/JPG, PNG or WebP/);
+    expect(imageProblem({ type: "application/pdf", size: 1000 })).toMatch(/JPG, PNG or WebP/);
+    expect(imageProblem({ type: "image/png", size: 5 * 1024 * 1024 + 1 })).toMatch(/larger than 5 MB/);
+  });
+
+  it("gives a stored file its full address", () => {
+    expect(fileUrl("https://cdn.example.com/tenants/t/a-lg.webp")).toBe("https://cdn.example.com/tenants/t/a-lg.webp");
+    expect(fileUrl("/api/v1/files/tenants/t/a-lg.webp")).toMatch(/^https?:\/\/[^/]+\/api\/v1\/files\/tenants\/t\/a-lg\.webp$/);
   });
 });

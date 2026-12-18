@@ -233,6 +233,14 @@ export const listItemsQuery = paginationQuery(
 });
 export type ListItemsQuery = z.infer<typeof listItemsQuery>;
 
+export const itemImageSchema = z.object({
+  /** Up to 1200 px on its longer side. */
+  url: z.string(),
+  /** A 320 px square. */
+  thumbUrl: z.string(),
+});
+export type ItemImage = z.infer<typeof itemImageSchema>;
+
 // --- Variants ----------------------------------------------------------------
 
 export const variantSchema = z.object({
@@ -448,6 +456,8 @@ export const itemSchema = z.object({
   hsnCode: z.string().nullable(),
   availableFrom: z.string().nullable(),
   availableTo: z.string().nullable(),
+  /** The item's photo in two sizes, or null when it has none. */
+  image: itemImageSchema.nullable(),
   position: z.number().int(),
   status,
   archived: z.boolean(),
@@ -484,6 +494,7 @@ export const ITEM_EXAMPLE: Item = {
   hsnCode: '996331',
   availableFrom: null,
   availableTo: null,
+  image: null,
   position: 1,
   status: 'active',
   archived: false,
@@ -614,6 +625,7 @@ export const outletMenuSchema = z.object({
           code: z.string().nullable(),
           description: z.string().nullable(),
           foodType,
+          image: itemImageSchema.nullable(),
           pricePaise: z.number().int(),
           tax: appliedTaxSchema,
           hsnCode: z.string().nullable(),

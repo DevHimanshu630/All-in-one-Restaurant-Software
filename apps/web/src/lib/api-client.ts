@@ -39,7 +39,7 @@ export interface ApiClientOptions {
 }
 
 export type ApiRequest = Omit<RequestInit, "body"> & {
-  /** Sent as JSON. */
+  /** Sent as JSON, or as a form when it is a `FormData` (for file uploads). */
   body?: unknown;
   /** Added to the URL as a query string; undefined values are skipped. */
   query?: Record<string, string | number | boolean | undefined>;
@@ -65,10 +65,11 @@ export function createApiClient({
         credentials: "include",
         headers: {
           Accept: "application/json",
-          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+          // For a form the browser sets the type itself, with the boundary it needs.
+          ...(body === undefined || body instanceof FormData ? {} : { "Content-Type": "application/json" }),
           ...headers,
         },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
       });
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === "AbortError") {

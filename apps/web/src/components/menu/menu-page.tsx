@@ -20,6 +20,7 @@ import {
   type Category,
   deleteCategory,
   FOOD_TYPES,
+  fileUrl,
   type FoodType,
   type Item,
   listCategories,
@@ -35,6 +36,7 @@ import { getOutletMenuSetup, setOutletMenuSwitches } from "@/lib/outlet-menu";
 import type { Page } from "@/lib/staff";
 import { CategoryDialog } from "./category-dialog";
 import { FoodMark } from "./food-mark";
+import { ItemPhoto } from "./item-photo";
 
 type View = "current" | "archived";
 type Notice = { tone: "success" | "danger"; text: string };
@@ -264,10 +266,13 @@ function ItemRows({
           {items.map((item) => (
             <tr key={item.id} className={cn((!item.sellable || offAtOutlet(item, view)) && "bg-canvas/50")}>
               <td className="px-4 py-3">
-                <div className="flex items-start gap-2.5">
-                  <FoodMark type={item.foodType} className="mt-0.5" />
+                <div className="flex items-center gap-3">
+                  <ItemPhoto src={item.image ? fileUrl(item.image.thumbUrl) : null} className="size-11" />
                   <div className="min-w-0">
-                    <p className="truncate text-[15px] font-medium text-ink">{title(item)}</p>
+                    <p className="flex items-center gap-2 text-[15px] font-medium text-ink">
+                      <FoodMark type={item.foodType} />
+                      <span className="truncate">{title(item)}</span>
+                    </p>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
                       {item.code && <span className="rounded bg-canvas px-1.5 py-0.5 font-mono text-ink ring-1 ring-line">{item.code}</span>}
                       {showCategory && <span>{item.categoryName}</span>}
@@ -288,10 +293,13 @@ function ItemRows({
       <ul className="divide-y divide-line md:hidden">
         {items.map((item) => (
           <li key={item.id} className={cn("flex items-start gap-3 p-4", !item.sellable && "bg-canvas/50")}>
-            <FoodMark type={item.foodType} className="mt-1" />
+            <ItemPhoto src={item.image ? fileUrl(item.image.thumbUrl) : null} className="size-12" />
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-2">
-                <p className="text-[15px] font-medium text-ink">{title(item)}</p>
+                <p className="flex items-start gap-2 text-[15px] font-medium text-ink">
+                  <FoodMark type={item.foodType} className="mt-1" />
+                  <span>{title(item)}</span>
+                </p>
                 <p className="shrink-0 text-[15px] tabular-nums text-ink">{priceLabel(item)}</p>
               </div>
               <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
