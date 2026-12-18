@@ -301,6 +301,7 @@ export function BillPanel(props: BillPanelProps) {
                   )}
                 </Row>
               ))}
+            {bill.charge && <Row label={bill.charge.label} value={formatInr(bill.charge.amountPaise)} />}
             {bill.chargeTax &&
               bill.taxGroups
                 .filter((group) => group.rateBps > 0)

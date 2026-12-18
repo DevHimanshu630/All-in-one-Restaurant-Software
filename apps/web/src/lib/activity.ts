@@ -77,6 +77,8 @@ const FIELD_LABELS: Record<string, string> = {
   serviceChargePercent: "service charge",
   serviceChargeOrderTypes: "order types with a service charge",
   printAfterPayment: "printing after payment",
+  packagingChargePaise: "packaging charge",
+  deliveryChargePaise: "delivery charge",
   code: "code",
   phone: "phone",
   email: "email",

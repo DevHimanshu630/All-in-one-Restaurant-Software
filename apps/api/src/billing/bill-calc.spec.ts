@@ -287,4 +287,82 @@ describe('bill arithmetic', () => {
     expect(discountShareBps(r)).toBe(1000);
     expect(discountShareBps(calculateBill(bill([])))).toBe(0);
   });
+
+  describe('extra charge', () => {
+    const base = {
+      lines: [{ id: 'a', unitPricePaise: 10000, quantity: 1, taxRateBps: 500 }],
+      serviceChargeBps: 1000,
+      pricesIncludeTax: false,
+      chargeTax: true,
+      roundToRupee: false,
+    };
+
+    it('adds a fixed charge with its own GST, outside discounts and service charge', () => {
+      const bill = calculateBill({
+        ...base,
+        billDiscount: { type: 'percent', value: 1000 },
+        extraCharge: { amountPaise: 3000, taxRateBps: 1800 },
+      });
+      // Food: 100 - 10 = 90, + 9 service charge = 99, GST 5% = 4.96 (2.48 + 2.48).
+      expect(bill.serviceChargePaise).toBe(900);
+      expect(bill.charge).toEqual({
+        amountPaise: 3000,
+        taxablePaise: 3000,
+        cgstPaise: 270,
+        sgstPaise: 270,
+        totalPaise: 3540,
+      });
+      expect(bill.taxGroups).toEqual([
+        { rateBps: 500, taxablePaise: 9900, cgstPaise: 248, sgstPaise: 248 },
+        { rateBps: 1800, taxablePaise: 3000, cgstPaise: 270, sgstPaise: 270 },
+      ]);
+      expect(bill.totalPaise).toBe(9900 + 496 + 3540);
+      expect(bill.cgstPaise + bill.sgstPaise).toBe(496 + 540);
+    });
+
+    it('shares a GST rate with the food when they are the same', () => {
+      const bill = calculateBill({
+        ...base,
+        serviceChargeBps: 0,
+        extraCharge: { amountPaise: 2000, taxRateBps: 500 },
+      });
+      expect(bill.taxGroups).toEqual([
+        { rateBps: 500, taxablePaise: 12000, cgstPaise: 300, sgstPaise: 300 },
+      ]);
+      expect(bill.totalPaise).toBe(12600);
+    });
+
+    it('takes GST out of the charge when prices include it, and charges none where none is charged', () => {
+      const inclusive = calculateBill({
+        ...base,
+        serviceChargeBps: 0,
+        pricesIncludeTax: true,
+        extraCharge: { amountPaise: 2100, taxRateBps: 500 },
+      });
+      expect(inclusive.charge).toMatchObject({
+        taxablePaise: 2000,
+        cgstPaise: 50,
+        totalPaise: 2100,
+      });
+      const noTax = calculateBill({
+        ...base,
+        serviceChargeBps: 0,
+        chargeTax: false,
+        extraCharge: { amountPaise: 2000, taxRateBps: 500 },
+      });
+      expect(noTax.charge).toMatchObject({ cgstPaise: 0, totalPaise: 2000 });
+      expect(noTax.taxGroups).toEqual([]);
+      expect(noTax.totalPaise).toBe(12000);
+    });
+
+    it('leaves the charge off a bill with nothing on it', () => {
+      const empty = calculateBill({
+        ...base,
+        lines: [{ ...base.lines[0], void: true }],
+        extraCharge: { amountPaise: 2000, taxRateBps: 500 },
+      });
+      expect(empty.charge.totalPaise).toBe(0);
+      expect(empty.totalPaise).toBe(0);
+    });
+  });
 });

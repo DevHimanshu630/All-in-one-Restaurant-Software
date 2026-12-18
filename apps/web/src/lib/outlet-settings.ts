@@ -16,6 +16,10 @@ export interface SharedSettings {
   serviceChargeOrderTypes: OrderType[];
   /** Open the print window for the receipt as soon as a bill is paid. */
   printAfterPayment: boolean;
+  /** Added once to every takeaway bill, in paise. 0 for none. */
+  packagingChargePaise: number;
+  /** Added once to every delivery bill, in paise. 0 for none. */
+  deliveryChargePaise: number;
 }
 export interface OutletSettings extends SharedSettings {
   billPrefix: string;

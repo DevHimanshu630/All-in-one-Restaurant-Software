@@ -30,6 +30,8 @@ Orders are numbered from 1 **each business day, per outlet** (`#27`). The number
 | Takeaway | Nothing; customer name and mobile number are optional | |
 | Delivery | Customer name, mobile number and address | They cannot be removed afterwards. |
 
+A takeaway order carries the outlet's **packaging charge** and a delivery order its **delivery charge**, when the outlet has set one (see [billing.md](billing.md)). The order shows it in its total, and the bill made from it carries it as its own line. Payment is not required before the order goes to the kitchen; the outlet decides when to take it.
+
 Only the order types the outlet offers can be taken. Items are checked against the outlet's menu **for that order type**, with the same rules as a bill (`billing/menu-line.ts`).
 
 ## Sending to the kitchen

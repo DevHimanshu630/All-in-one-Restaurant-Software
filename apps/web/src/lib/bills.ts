@@ -53,6 +53,8 @@ export interface Bill {
   lines: BillLine[];
   discount: Discount | null;
   serviceCharge: { rateBps: number; removed: boolean; removedReason: string | null };
+  /** A fixed charge of the outlet: packaging for takeaway, delivery for delivery. */
+  charge: { label: string; amountPaise: number; taxRateBps: number } | null;
   pricesIncludeTax: boolean;
   chargeTax: boolean;
   amounts: {
@@ -60,6 +62,7 @@ export interface Bill {
     itemDiscountPaise: number;
     billDiscountPaise: number;
     serviceChargePaise: number;
+    chargePaise: number;
     taxablePaise: number;
     cgstPaise: number;
     sgstPaise: number;

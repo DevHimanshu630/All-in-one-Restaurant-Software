@@ -26,6 +26,12 @@ const text = (max: number) =>
     .trim()
     .max(max, { error: `Use at most ${max} characters.` });
 
+const charge = z
+  .number({ error: 'Enter an amount.' })
+  .int({ error: 'Use at most two decimal places.' })
+  .min(0, { error: 'Enter 0 or more.' })
+  .max(100_000, { error: 'Enter 1,000 or less.' });
+
 /** Settings a restaurant sets once and every outlet starts from. */
 const sharedShape = {
   orderTypes: choices(ORDER_TYPES, 'Choose at least one order type.'),
@@ -51,6 +57,10 @@ const sharedShape = {
   ),
   /** Open the print window for the receipt as soon as a bill is paid. */
   printAfterPayment: z.boolean({ error: 'Choose yes or no.' }),
+  /** Added once to every takeaway bill, in paise. 0 for none. */
+  packagingChargePaise: charge,
+  /** Added once to every delivery bill, in paise. 0 for none. */
+  deliveryChargePaise: charge,
 };
 
 const billPrefix = z
@@ -85,6 +95,8 @@ export const BUILT_IN_SETTINGS: SharedSettings = {
   serviceChargePercent: 0,
   serviceChargeOrderTypes: ['dine_in'],
   printAfterPayment: false,
+  packagingChargePaise: 0,
+  deliveryChargePaise: 0,
 };
 
 /** Every field optional; `null` puts a setting back to its default. */

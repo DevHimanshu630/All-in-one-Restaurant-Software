@@ -346,6 +346,14 @@ export const billSchema = z.object({
     removed: z.boolean(),
     removedReason: z.string().nullable(),
   }),
+  /** A fixed charge of the outlet: packaging for takeaway, delivery for delivery. Null when there is none. */
+  charge: z
+    .object({
+      label: z.string(),
+      amountPaise: z.number().int(),
+      taxRateBps: z.number().int(),
+    })
+    .nullable(),
   /** How the amounts below were worked out. */
   pricesIncludeTax: z.boolean(),
   chargeTax: z.boolean(),
@@ -354,6 +362,7 @@ export const billSchema = z.object({
     itemDiscountPaise: z.number().int(),
     billDiscountPaise: z.number().int(),
     serviceChargePaise: z.number().int(),
+    chargePaise: z.number().int(),
     taxablePaise: z.number().int(),
     cgstPaise: z.number().int(),
     sgstPaise: z.number().int(),

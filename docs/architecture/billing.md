@@ -40,7 +40,8 @@ For each line, in this order:
 5. **GST** at the line's rate, shown as CGST and SGST in equal halves, each rounded half up per line.
    - Prices *without* tax (the default): GST is added on top.
    - Prices that *include* tax (a restaurant setting): GST is taken out of the amount, and the total does not change.
-6. The bill total is the sum of the lines, **rounded to the nearest rupee** if the outlet's setting says so. The difference is shown as "Round off".
+6. **Packaging or delivery charge**: a fixed amount per bill, set by the outlet (packaging for takeaway, delivery for delivery; none for dine-in). It is added as it is: no discount touches it and no service charge is worked out on it. GST is charged on it at the restaurant's default rate, because a charge that goes with the food is taxed like the food. An empty bill has no charge.
+7. The bill total is the sum of the lines and the charge, **rounded to the nearest rupee** if the outlet's setting says so. The difference is shown as "Round off".
 
 A voided line stays on the bill and counts for nothing.
 
@@ -52,6 +53,7 @@ A voided line stays on the bill and counts for nothing.
 | Do prices include GST? | The restaurant profile. |
 | Service charge | The outlet's settings: the percentage, and the order types it is added to (dine-in unless the outlet chooses otherwise). A guest may ask for it to be taken off a bill: that needs a reason and is recorded. |
 | Rounding | The outlet's settings: nearest rupee, or none. |
+| Packaging and delivery charge | The outlet's settings, in rupees. 0 or empty means none. Stored on the bill (`charge_*` columns) and shown as its own line. |
 | Order types | The outlet's settings. A bill has one; it can change only while the bill has no items, because each order type has its own menu and prices. |
 
 These are read again on every change to a draft, and stored on the bill, so a finished bill never changes when a setting changes later.

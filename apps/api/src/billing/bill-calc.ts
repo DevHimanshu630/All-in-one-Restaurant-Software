@@ -10,7 +10,9 @@
  *   4. service charge      is a percentage of what is left after both discounts,
  *                          spread over the lines the same way
  *   5. GST                 is worked out per line on (line + its service charge share)
- *   6. round off           the grand total to the nearest rupee, if the outlet does so
+ *   6. extra charge        a fixed packaging or delivery charge is added as it is,
+ *                          never discounted, with GST at its own rate
+ *   7. round off           the grand total to the nearest rupee, if the outlet does so
  *
  * Rounding rule: half a paisa rounds up. CGST and SGST are each rounded per
  * line from half the rate, so the two are always equal and their sum is the
@@ -47,6 +49,21 @@ export interface CalcInput {
   /** False for an outlet that is not a regular GST taxpayer: no GST is charged or shown. */
   chargeTax: boolean;
   roundToRupee: boolean;
+  /**
+   * A fixed charge for the whole bill: packaging for takeaway, delivery for
+   * delivery. Not discounted, no service charge on it. Left out of an empty bill.
+   */
+  extraCharge?: { amountPaise: number; taxRateBps: number } | null;
+}
+
+/** What the extra charge adds to the bill. All zero when there is none. */
+export interface ChargeAmounts {
+  /** The charge as the outlet set it. */
+  amountPaise: number;
+  taxablePaise: number;
+  cgstPaise: number;
+  sgstPaise: number;
+  totalPaise: number;
 }
 
 export interface LineAmounts {
@@ -82,6 +99,7 @@ export interface BillAmounts {
   sgstPaise: number;
   /** One entry per GST rate on the bill, lowest rate first. */
   taxGroups: TaxGroup[];
+  charge: ChargeAmounts;
   /** Positive or negative; added to reach a whole rupee. */
   roundOffPaise: number;
   totalPaise: number;
@@ -145,24 +163,31 @@ export function calculateBill(input: CalcInput): BillAmounts {
   const serviceChargeTotal = percentOf(netTotal, input.serviceChargeBps);
   const serviceCharge = allocate(serviceChargeTotal, net);
 
-  const lines: LineAmounts[] = active.map((line, i) => {
-    const amount = net[i] + serviceCharge[i];
+  /** GST on an amount at a rate: each half, what it is charged on, and what it comes to. */
+  const taxOn = (amount: number, rateBps: number) => {
     let half = 0;
     let taxable = amount;
     let total = amount;
-    if (input.chargeTax && line.taxRateBps > 0) {
+    if (input.chargeTax && rateBps > 0) {
       if (input.pricesIncludeTax) {
         // The amount already contains GST: take each half out of it.
         half = Math.floor(
-          (amount * line.taxRateBps + (10000 + line.taxRateBps)) /
-            (2 * (10000 + line.taxRateBps)),
+          (amount * rateBps + (10000 + rateBps)) / (2 * (10000 + rateBps)),
         );
         taxable = amount - 2 * half;
       } else {
-        half = Math.floor((amount * line.taxRateBps + 10000) / 20000);
+        half = Math.floor((amount * rateBps + 10000) / 20000);
         total = amount + 2 * half;
       }
     }
+    return { half, taxable, total };
+  };
+
+  const lines: LineAmounts[] = active.map((line, i) => {
+    const { half, taxable, total } = taxOn(
+      net[i] + serviceCharge[i],
+      line.taxRateBps,
+    );
     return {
       id: line.id,
       grossPaise: gross[i],
@@ -195,7 +220,32 @@ export function calculateBill(input: CalcInput): BillAmounts {
     });
   }
 
-  const beforeRounding = sum((l) => l.totalPaise);
+  const extra =
+    input.extraCharge && input.extraCharge.amountPaise > 0 && active.length > 0
+      ? input.extraCharge
+      : null;
+  const extraTax = extra ? taxOn(extra.amountPaise, extra.taxRateBps) : null;
+  const charge: ChargeAmounts = {
+    amountPaise: extra?.amountPaise ?? 0,
+    taxablePaise: extraTax?.taxable ?? 0,
+    cgstPaise: extraTax?.half ?? 0,
+    sgstPaise: extraTax?.half ?? 0,
+    totalPaise: extraTax?.total ?? 0,
+  };
+  if (extra && extraTax && input.chargeTax) {
+    const group = groups.get(extra.taxRateBps) ?? {
+      rateBps: extra.taxRateBps,
+      taxablePaise: 0,
+      cgstPaise: 0,
+      sgstPaise: 0,
+    };
+    group.taxablePaise += extraTax.taxable;
+    group.cgstPaise += extraTax.half;
+    group.sgstPaise += extraTax.half;
+    groups.set(extra.taxRateBps, group);
+  }
+
+  const beforeRounding = sum((l) => l.totalPaise) + charge.totalPaise;
   const rounded = input.roundToRupee
     ? Math.floor((beforeRounding + 50) / 100) * 100
     : beforeRounding;
@@ -221,9 +271,10 @@ export function calculateBill(input: CalcInput): BillAmounts {
     itemDiscountPaise: sum((l) => l.itemDiscountPaise),
     billDiscountPaise: billDiscountTotal,
     serviceChargePaise: serviceChargeTotal,
-    taxablePaise: sum((l) => l.taxablePaise),
-    cgstPaise: sum((l) => l.cgstPaise),
-    sgstPaise: sum((l) => l.sgstPaise),
+    taxablePaise: sum((l) => l.taxablePaise) + charge.taxablePaise,
+    cgstPaise: sum((l) => l.cgstPaise) + charge.cgstPaise,
+    sgstPaise: sum((l) => l.sgstPaise) + charge.sgstPaise,
+    charge,
     taxGroups: [...groups.values()].sort((a, b) => a.rateBps - b.rateBps),
     roundOffPaise: rounded - beforeRounding,
     totalPaise: rounded,
