@@ -94,6 +94,27 @@ One list per restaurant, for all outlets. Saving a mobile number that is already
 - Items of such a bill are not changed on the billing screen (`409 BILL_FROM_ORDER`); discounts, service charge, payment and printing work as for any bill.
 - Once the bill is **issued** (first payment or print), the order's items are fixed (`409 ORDER_BILLED`). Anything more is a new order.
 
+## Merging and splitting
+
+Both are for people who bill (`billing.use`), and both leave the kitchen alone: items keep the tickets they went out on, and nothing is sent again.
+
+**Merge** (`POST /orders/:id/merge`): the items of other orders move into this one.
+
+- The other orders are kept with status `merged` and point to this one (`merged_into`). Their tickets stay with them.
+- All must be the same kind of order, at this outlet, still being served, with no issued bill.
+- Draft bills of the merged orders are cancelled; this order's draft bill is brought up to date. Discounts on a dropped draft are not carried over: they are given again on the merged bill.
+- The merged order is as far along as its least finished part (two orders, one ready and one in the kitchen, give one in the kitchen). Guests are added up.
+
+**Split** (`POST /orders/:id/split`): chosen items, or part of a quantity, move to a **new** order.
+
+- The new order has its own number, the same table, waiter and customer, and `split_from`.
+- At least one item must stay. The totals of the two orders add up to the total before.
+- Each order is then billed on its own. A split by number of guests ("divide equally") is not built; paying one bill in several parts covers that case.
+
+## Past orders
+
+`GET /outlets/:outletId/orders/history` lists every order of an outlet, newest first, with paging: completed, cancelled and merged ones too. Filters combine: business days `from` / `to`, `status`, `orderType`, `staffId` (who took it, or its waiter), and `q` (an order number, or part of a customer name, mobile number or table; `#27` matches only the number). Everyone who takes orders at the outlet sees all its orders. Nothing can be edited or deleted there.
+
 ## Who can do what
 
 | Action | Waiter | Cashier | Manager, owner |
@@ -101,7 +122,7 @@ One list per restaurant, for all outlets. Saving a mobile number that is already
 | Take and change orders, send to kitchen, move status, mark urgent | yes | yes | yes |
 | Cancel an order nothing was sent from | yes | yes | yes |
 | Take back or reduce a sent item; cancel an order in the kitchen | no | no | yes |
-| Make the bill, take payment | no | yes | yes |
+| Make the bill, take payment, merge, split | no | yes | yes |
 | Add or change tables | no | no | yes |
 
 ## Keeping screens up to date
@@ -110,4 +131,4 @@ The Orders board and the Tables screen ask the server every 5 seconds, and an op
 
 ## Screens
 
-`apps/web/src/components/orders/`: `orders-board.tsx` (`/orders`), `order-screen.tsx` (`/orders/order?id=`), `new-order.tsx`, `tables-page.tsx` (`/tables`).
+`apps/web/src/components/orders/`: `orders-board.tsx` (`/orders`), `order-screen.tsx` (`/orders/order?id=`), `new-order.tsx`, `merge-split.tsx`, `order-history.tsx` (`/orders/history`), `tables-page.tsx` (`/tables`).

@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { CurrentAuth, RequirePermission } from '../auth/auth.decorators.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { API_ERROR_EXAMPLE, apiErrorSchema } from '../common/api-error.js';
+import type { Paginated } from '../common/pagination.js';
 import { outletIdSchema } from '../outlets/outlets.schemas.js';
 import {
   type CreateCustomerInput,
@@ -27,6 +28,12 @@ import {
   type AddItemsInput,
   addItemsSchema,
   type CreateOrderInput,
+  type MergeInput,
+  mergeSchema,
+  type OrderHistoryQuery,
+  orderHistoryQuery,
+  type SplitInput,
+  splitSchema,
   cancelOrderSchema,
   createOrderSchema,
   type Order,
@@ -103,6 +110,33 @@ export class OutletOrdersController {
     @Param('outletId', { schema: outletIdSchema }) outletId: string,
   ): Promise<OrderSummary[]> {
     return this.orders.listLive(auth, outletId);
+  }
+
+  @Get('history')
+  @ApiOperation({
+    summary: 'Every order of an outlet',
+    description:
+      'Newest first, with paging: completed, cancelled and merged orders included. `from` and `to` are business days. `q` is an order number (`27` or `#27`) or part of a customer name, mobile number or table. `staffId` matches the person who took the order or its waiter. Filters combine. Everyone who takes orders at the outlet sees all its orders.',
+  })
+  @ApiResponse({
+    status: 200,
+    standardSchema: z.object({
+      data: z.array(orderSummarySchema),
+      meta: z.object({
+        page: z.number().int(),
+        pageSize: z.number().int(),
+        total: z.number().int(),
+        totalPages: z.number().int(),
+      }),
+    }),
+  })
+  @ApiResponse(INVALID)
+  history(
+    @CurrentAuth() auth: AuthContext,
+    @Param('outletId', { schema: outletIdSchema }) outletId: string,
+    @Query({ schema: orderHistoryQuery }) query: OrderHistoryQuery,
+  ): Promise<Paginated<OrderSummary>> {
+    return this.orders.history(auth, outletId, query);
   }
 
   @Get('setup')
@@ -310,6 +344,44 @@ export class OrdersController {
     @Body({ schema: transferSchema }) body: z.infer<typeof transferSchema>,
   ): Promise<Order> {
     return this.orders.transfer(auth, id, body.tableId);
+  }
+
+  @Post('merge')
+  @HttpCode(200)
+  @RequirePermission('billing.use')
+  @ApiOperation({
+    summary: 'Merge other orders into this one',
+    description:
+      'For people who bill: two tables that pay together. The items of the other orders move to this one, with their kitchen tickets; nothing is sent to the kitchen again. The other orders are kept, marked merged, and point to this one. All must be of the same kind, at this outlet, still being served, and without an issued bill. Draft bills are dropped: make the bill again from the merged order, and give any discount again.',
+  })
+  @ApiResponse(ORDER)
+  @ApiResponse(INVALID)
+  @ApiResponse(CLOSED)
+  merge(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: orderIdSchema }) id: string,
+    @Body({ schema: mergeSchema }) body: MergeInput,
+  ): Promise<Order> {
+    return this.orders.merge(auth, id, body.sourceIds);
+  }
+
+  @Post('split')
+  @HttpCode(200)
+  @RequirePermission('billing.use')
+  @ApiOperation({
+    summary: 'Move some items to a new order',
+    description:
+      'For people who bill: guests at one table who want separate bills. Send the items and how many of each to move; part of a quantity can go. The new order gets its own number, the same table, and a link back. Items keep their kitchen tickets. At least one item must stay. Returns the **new** order.',
+  })
+  @ApiResponse(ORDER)
+  @ApiResponse(INVALID)
+  @ApiResponse(CLOSED)
+  split(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: orderIdSchema }) id: string,
+    @Body({ schema: splitSchema }) body: SplitInput,
+  ): Promise<Order> {
+    return this.orders.split(auth, id, body.items);
   }
 
   @Post('bill')
