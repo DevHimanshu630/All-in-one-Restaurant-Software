@@ -65,7 +65,7 @@ type Asking =
 const billKey = (outletId: string) => `rms.pos.bill.${outletId}`;
 const errorText = (error: unknown) => (error instanceof ApiError ? (error.details[0]?.message ?? error.message) : "Something went wrong. Please try again.");
 
-function ItemCard({ item, count, active, onPick }: { item: OutletMenuItem; count: number; /** Marked as the one Enter will add. */ active: boolean; onPick: () => void }) {
+export function ItemCard({ item, count, active, onPick }: { item: OutletMenuItem; count: number; /** Marked as the one Enter will add. */ active: boolean; onPick: () => void }) {
   const reason = item.available ? undefined : item.unavailableReason === "sold_out" ? "Sold out" : "Not served now";
   return (
     <button
@@ -299,6 +299,7 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
 
   function pick(item: OutletMenuItem) {
     if (!item.available) return;
+    if (bill?.order) return setNotice(`This bill is for order #${bill.order.number}. Add or change items on the order, so the kitchen is told too.`);
     if (bill && bill.status !== "draft") return setNotice("This bill has been issued, so items cannot be added to it. Take its payment, or start a new bill.");
     if (needsChoices(item)) setAsking({ kind: "choose", item });
     else void addItem(item);

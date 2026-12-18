@@ -71,6 +71,8 @@ export interface Bill {
   };
   taxGroups: { rateBps: number; taxablePaise: number; cgstPaise: number; sgstPaise: number }[];
   invoiceNumber: string | null;
+  /** The order this bill was made from; its items are changed on the order. */
+  order: { id: string; number: number } | null;
   documentType: "tax_invoice" | "bill_of_supply" | "bill" | null;
   seller: Seller | null;
   businessDate: string | null;

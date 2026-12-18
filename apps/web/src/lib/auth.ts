@@ -85,7 +85,9 @@ export function can(session: Session, permission: string): boolean {
 export function homePath(session: Session): string {
   // A new owner is taken through setup first; they can leave it and come back.
   if (session.user.role === "owner" && !session.onboardingComplete) return "/setup";
-  return can(session, "dashboard.view") ? "/dashboard" : "/welcome";
+  if (can(session, "dashboard.view")) return "/dashboard";
+  // A waiter's work is the orders; other roles without a dashboard get a welcome page.
+  return can(session, "orders.manage") ? "/orders" : "/welcome";
 }
 
 /** The signed-in user, or null when nobody is signed in. */

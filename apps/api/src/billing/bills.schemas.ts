@@ -373,6 +373,8 @@ export const billSchema = z.object({
     }),
   ),
   invoiceNumber: z.string().nullable(),
+  /** The order this bill was made from; null for a bill made at the counter. Its items are changed on the order. */
+  order: z.object({ id: z.uuid(), number: z.number().int() }).nullable(),
   /** What the issued document is: a tax invoice (regular GST), a bill of supply (composition) or a plain bill. Null for a draft. */
   documentType: z.enum(['tax_invoice', 'bill_of_supply', 'bill']).nullable(),
   seller: sellerSchema.nullable(),

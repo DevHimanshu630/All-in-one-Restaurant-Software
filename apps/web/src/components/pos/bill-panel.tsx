@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowLeft, Banknote, Minus, Percent, Plus, Printer, ReceiptText, Trash2, UserRound, X } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { FoodMark } from "@/components/menu/food-mark";
 import { Button } from "@/components/ui/button";
@@ -108,6 +109,8 @@ export function BillPanel(props: BillPanelProps) {
   const included = bill?.pricesIncludeTax ? " (included)" : "";
   /** Once issued, a bill can only be paid: nothing on it changes. */
   const issued = bill !== undefined && bill.status !== "draft";
+  /** The items of a bill made from an order are changed on the order. */
+  const fromOrder = bill?.order ?? null;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -155,6 +158,15 @@ export function BillPanel(props: BillPanelProps) {
         )}
       </div>
 
+      {fromOrder && (
+        <p className="border-b border-line bg-canvas/60 px-4 py-2 text-sm text-muted">
+          Bill of{" "}
+          <Link href={`/orders/order?id=${fromOrder.id}`} className="font-medium text-brand-strong underline-offset-2 hover:underline">
+            order #{fromOrder.number}
+          </Link>
+          . Items are changed on the order.
+        </p>
+      )}
       {!hasLines ? (
         <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
           <span className="flex size-12 items-center justify-center rounded-full bg-canvas text-muted ring-1 ring-line">
@@ -198,7 +210,20 @@ export function BillPanel(props: BillPanelProps) {
                     {line.itemDiscountPaise > 0 && <p className="text-xs text-muted line-through">{formatInr(line.grossPaise)}</p>}
                   </div>
                 </div>
-                {issued ? (
+                {fromOrder && !issued ? (
+                  <div className="mt-1.5 flex items-center justify-between gap-2 pl-5.5">
+                    <p className="text-xs text-muted">Qty {line.quantity}</p>
+                    <button
+                      type="button"
+                      onClick={() => props.onLineDiscount(line)}
+                      aria-label={line.discount ? `${line.name}: change discount, ${discountText(line.discount)}` : `${line.name}: add discount`}
+                      className={cn("flex h-9 items-center gap-1 rounded-control px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-brand", line.discount ? "bg-success-soft text-success" : "text-muted hover:bg-canvas hover:text-ink")}
+                    >
+                      <Percent aria-hidden className="size-3.5" />
+                      {line.discount ? discountText(line.discount) : "Discount"}
+                    </button>
+                  </div>
+                ) : issued ? (
                   <p className="mt-1 pl-5.5 text-xs text-muted">
                     Qty {line.quantity}
                     {line.discount ? ` · ${discountText(line.discount)}` : ""}

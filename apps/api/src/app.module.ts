@@ -10,6 +10,7 @@ import { HealthModule } from './health/health.module.js';
 
 import { MailModule } from './mail/mail.module.js';
 import { MenuModule } from './menu/menu.module.js';
+import { OrdersModule } from './orders/orders.module.js';
 import { OutletsModule } from './outlets/outlets.module.js';
 import { RestaurantModule } from './restaurant/restaurant.module.js';
 import { FilesModule } from './storage/files.module.js';
@@ -40,6 +41,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     OutletsModule,
     MenuModule,
     BillingModule,
+    OrdersModule,
   ],
 })
 export class AppModule {}

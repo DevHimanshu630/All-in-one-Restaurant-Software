@@ -35,6 +35,7 @@ import type {
   Seller,
 } from './bills.schemas.js';
 import { financialYear, invoiceNumber } from './invoice-number.js';
+import { type ModifierSnapshot, resolveMenuLine } from './menu-line.js';
 
 type Trx = Transaction<Database>;
 type BillRow = Selectable<BillsTable>;
@@ -57,7 +58,7 @@ const forbidden = (message: string) =>
   new ApiException(403, 'FORBIDDEN', message);
 
 /** How an outlet works out a bill right now. */
-interface BillConfig {
+export interface BillConfig {
   pricesIncludeTax: boolean;
   chargeTax: boolean;
   roundToRupee: boolean;
@@ -89,14 +90,6 @@ const EVENT_ORDER = [
 
 const pgError = (error: unknown) =>
   (error ?? {}) as { code?: string; constraint?: string };
-
-interface ModifierSnapshot {
-  groupId: string;
-  groupName: string;
-  optionId: string;
-  name: string;
-  pricePaise: number;
-}
 
 const toDiscount = (
   type: string | null,
@@ -290,99 +283,15 @@ export class BillsService {
       header.outlet_id,
       header.order_type,
     );
-    const item = menu.categories
-      .flatMap((c) => c.items)
-      .find((i) => i.id === input.itemId);
-    if (!item) {
-      throw fieldError(
-        'itemId',
-        `This item is not on the ${ORDER_TYPE_WORDS[header.order_type]} menu of this outlet.`,
-      );
-    }
-    if (!item.available) {
-      throw new ApiException(
-        409,
-        'ITEM_UNAVAILABLE',
-        item.unavailableReason === 'sold_out'
-          ? `${item.name} is sold out.`
-          : `${item.name} is not served at this hour.`,
-      );
-    }
-
-    let basePrice = item.pricePaise;
-    let variant: (typeof item.variants)[number] | undefined;
-    if (item.variants.length > 0) {
-      variant = item.variants.find((v) => v.id === input.variantId);
-      if (!variant)
-        throw fieldError('variantId', `Choose a size for ${item.name}.`);
-      basePrice = variant.pricePaise;
-    } else if (input.variantId) {
-      throw fieldError('variantId', `${item.name} does not come in sizes.`);
-    }
-
-    const chosen = new Map(
-      (input.modifiers ?? []).map((m) => [
-        m.groupId,
-        [...new Set(m.optionIds)],
-      ]),
+    const { item, variant, modifiers, unitPrice, mergeKey } = resolveMenuLine(
+      menu,
+      header.order_type,
+      input,
     );
-    for (const groupId of chosen.keys()) {
-      if (!item.modifierGroups.some((g) => g.id === groupId)) {
-        throw fieldError(
-          'modifiers',
-          'One of these add-ons is not offered with this item.',
-        );
-      }
-    }
-    const modifiers: ModifierSnapshot[] = [];
-    for (const group of item.modifierGroups) {
-      const optionIds = chosen.get(group.id) ?? [];
-      const options = optionIds.map((optionId) =>
-        group.options.find((o) => o.id === optionId),
-      );
-      if (options.some((o) => !o)) {
-        throw fieldError(
-          'modifiers',
-          `One of the choices for ${group.name} is not on sale.`,
-        );
-      }
-      if (optionIds.length < group.minSelect) {
-        throw fieldError(
-          'modifiers',
-          group.minSelect === 1
-            ? `Choose ${group.name}.`
-            : `Choose at least ${group.minSelect} for ${group.name}.`,
-        );
-      }
-      if (optionIds.length > group.maxSelect) {
-        throw fieldError(
-          'modifiers',
-          `Choose at most ${group.maxSelect} for ${group.name}.`,
-        );
-      }
-      // Kept in the order the outlet lists them, whatever order they were ticked in.
-      for (const option of group.options) {
-        if (optionIds.includes(option.id)) {
-          modifiers.push({
-            groupId: group.id,
-            groupName: group.name,
-            optionId: option.id,
-            name: option.name,
-            pricePaise: option.pricePaise,
-          });
-        }
-      }
-    }
-    const unitPrice =
-      basePrice + modifiers.reduce((sum, m) => sum + m.pricePaise, 0);
-    const mergeKey = [
-      item.id,
-      variant?.id ?? '',
-      modifiers.map((m) => m.optionId).join(','),
-    ].join('|');
     const quantity = input.quantity ?? 1;
 
-    return this.change(actor, billId, async (trx) => {
+    return this.change(actor, billId, async (trx, bill) => {
+      this.assertOwnItems(bill);
       // The same thing ordered again adds to the quantity, unless that line
       // has its own discount or has already gone to the kitchen.
       const same = await trx
@@ -447,6 +356,7 @@ export class BillsService {
         throw new ApiException(409, 'LINE_VOID', 'This item was voided.');
       }
       if (input.quantity !== undefined && input.quantity !== line.quantity) {
+        this.assertOwnItems(bill);
         if (line.kot_sent_at && input.quantity < line.quantity) {
           // The kitchen may already have made it: taking some off is a void.
           this.assertMayManage(
@@ -491,6 +401,7 @@ export class BillsService {
     reason: string | undefined,
   ): Promise<Bill> {
     return this.change(actor, billId, async (trx, bill) => {
+      this.assertOwnItems(bill);
       const line = await this.line(trx, billId, lineId);
       if (line.status === 'void') return;
       if (!line.kot_sent_at) {
@@ -914,6 +825,9 @@ export class BillsService {
       .where('id', '=', bill.id)
       .returningAll()
       .executeTakeFirstOrThrow();
+    if (issued.status === 'paid') {
+      await this.completeOrderIfServed(trx, actor, issued);
+    }
     await this.audit(trx, actor, 'bill.issued', {
       billId: bill.id,
       outletId: outlet.id,
@@ -921,6 +835,228 @@ export class BillsService {
       totalPaise: amounts.totalPaise,
     });
     return issued;
+  }
+
+  // --- Bills made from orders ------------------------------------------------
+
+  /**
+   * Makes the bill of an order, or brings its draft bill up to date with the
+   * order. The items come from the order: the same thing asked for several
+   * times is one line on the bill. Discounts already given on a line are kept.
+   */
+  async syncFromOrder(
+    trx: Trx,
+    actor: AuthContext,
+    order: {
+      id: string;
+      outlet_id: string;
+      order_type: OrderChannel;
+      table_name: string | null;
+      customer_name: string | null;
+      customer_phone: string | null;
+    },
+    billId: string | null,
+    config: BillConfig,
+  ): Promise<BillRow> {
+    const items = await trx
+      .selectFrom('order_items')
+      .selectAll()
+      .where('order_id', '=', order.id)
+      .where('status', '=', 'active')
+      .orderBy('position')
+      .execute();
+    let id = billId;
+    if (!id) {
+      const row = await trx
+        .insertInto('bills')
+        .values({
+          tenant_id: actor.tenantId,
+          outlet_id: order.outlet_id,
+          order_type: order.order_type,
+          table_label: order.table_name,
+          customer_name: order.customer_name,
+          customer_phone: order.customer_phone,
+          order_id: order.id,
+          created_by: actor.userId,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      id = row.id;
+    }
+    const before = await trx
+      .selectFrom('bill_lines')
+      .selectAll()
+      .where('bill_id', '=', id)
+      .execute();
+    const key = (line: { merge_key: string; unit_price_paise: number }) =>
+      `${line.merge_key}@${line.unit_price_paise}`;
+    const discounts = new Map(
+      before
+        .filter((line) => line.discount_type)
+        .map((line) => [key(line), line]),
+    );
+    await trx.deleteFrom('bill_lines').where('bill_id', '=', id).execute();
+    const lines = new Map<string, (typeof items)[number] & { total: number }>();
+    for (const item of items) {
+      const same = lines.get(key(item));
+      if (same) same.total += item.quantity;
+      else lines.set(key(item), { ...item, total: item.quantity });
+    }
+    let position = 0;
+    for (const line of lines.values()) {
+      const kept = discounts.get(key(line));
+      position += 1;
+      await trx
+        .insertInto('bill_lines')
+        .values({
+          tenant_id: actor.tenantId,
+          bill_id: id,
+          item_id: line.item_id,
+          variant_id: line.variant_id,
+          name: line.name,
+          variant_name: line.variant_name,
+          code: line.code,
+          food_type: line.food_type,
+          hsn_code: line.hsn_code,
+          tax_rate_bps: line.tax_rate_bps,
+          tax_name: line.tax_name,
+          modifiers: JSON.stringify(line.modifiers),
+          merge_key: line.merge_key,
+          unit_price_paise: line.unit_price_paise,
+          quantity: line.total,
+          // An amount off cannot be more than the line now comes to.
+          discount_type:
+            kept && this.fits(kept, line.unit_price_paise * line.total)
+              ? kept.discount_type
+              : null,
+          discount_value:
+            kept && this.fits(kept, line.unit_price_paise * line.total)
+              ? kept.discount_value
+              : null,
+          discount_reason:
+            kept && this.fits(kept, line.unit_price_paise * line.total)
+              ? kept.discount_reason
+              : null,
+          discount_by:
+            kept && this.fits(kept, line.unit_price_paise * line.total)
+              ? kept.discount_by
+              : null,
+          kot_sent_at: line.sent_at,
+          position,
+        })
+        .execute();
+    }
+    await trx
+      .updateTable('bills')
+      .set({
+        table_label: order.table_name,
+        customer_name: sql`coalesce(customer_name, ${order.customer_name})`,
+        customer_phone: sql`coalesce(customer_phone, ${order.customer_phone})`,
+      })
+      .where('id', '=', id)
+      .execute();
+    const bill = await trx
+      .selectFrom('bills')
+      .selectAll()
+      .where('id', '=', id)
+      .executeTakeFirstOrThrow();
+    if (
+      bill.discount_type === 'amount' &&
+      (bill.discount_value ?? 0) >
+        [...lines.values()].reduce(
+          (sum, line) => sum + line.unit_price_paise * line.total,
+          0,
+        )
+    ) {
+      // The order shrank below a fixed discount: the discount goes, to be given again.
+      await trx
+        .updateTable('bills')
+        .set({
+          discount_type: null,
+          discount_value: null,
+          discount_reason: null,
+          discount_by: null,
+        })
+        .where('id', '=', id)
+        .execute();
+    }
+    await this.recalculate(trx, id, config);
+    return trx
+      .selectFrom('bills')
+      .selectAll()
+      .where('id', '=', id)
+      .executeTakeFirstOrThrow();
+  }
+
+  private fits(
+    line: { discount_type: string | null; discount_value: number | null },
+    amount: number,
+  ): boolean {
+    return (
+      line.discount_type !== 'amount' || (line.discount_value ?? 0) <= amount
+    );
+  }
+
+  /** The items of a bill made from an order are changed on the order, so the kitchen is told too. */
+  private assertOwnItems(bill: BillRow): void {
+    if (bill.order_id) {
+      throw new ApiException(
+        409,
+        'BILL_FROM_ORDER',
+        'This bill was made from an order. Change the items on the order.',
+      );
+    }
+  }
+
+  /**
+   * Called when a bill has just been paid in full: its order is done if the
+   * food has gone out (served at the table, or ready to be handed over).
+   */
+  async completeOrderIfServed(
+    trx: Trx,
+    actor: AuthContext,
+    bill: BillRow,
+  ): Promise<void> {
+    if (!bill.order_id) return;
+    const order = await trx
+      .selectFrom('orders')
+      .select(['id', 'status', 'order_type'])
+      .where('id', '=', bill.order_id)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!order) return;
+    const out =
+      order.status === 'served' ||
+      (order.status === 'ready' && order.order_type !== 'dine_in');
+    await trx
+      .insertInto('order_events')
+      .values({
+        tenant_id: actor.tenantId,
+        order_id: order.id,
+        type: 'paid',
+        detail: JSON.stringify({
+          bill: bill.invoice_number,
+          totalPaise: bill.total_paise,
+        }),
+        created_by: actor.userId,
+      })
+      .execute();
+    if (!out) return;
+    await trx
+      .updateTable('orders')
+      .set({ status: 'completed', completed_at: new Date() })
+      .where('id', '=', order.id)
+      .execute();
+    await trx
+      .insertInto('order_events')
+      .values({
+        tenant_id: actor.tenantId,
+        order_id: order.id,
+        type: 'status_changed',
+        detail: JSON.stringify({ from: order.status, to: 'completed' }),
+        created_by: actor.userId,
+      })
+      .execute();
   }
 
   // --- Helpers ---------------------------------------------------------------
@@ -1115,7 +1251,8 @@ export class BillsService {
     return amounts;
   }
 
-  private async config(outletId: string): Promise<BillConfig> {
+  /** How an outlet works out a bill right now. */
+  async config(outletId: string): Promise<BillConfig> {
     const { settings } = await this.outletSettings.getSettings(outletId);
     return this.tenantDb.run(async (trx) => {
       const tenant = await trx
@@ -1294,6 +1431,13 @@ export class BillsService {
           EVENT_ORDER.indexOf(a.type) - EVENT_ORDER.indexOf(b.type),
       )
       .map((event) => ({ ...event, at: event.at.toISOString() }));
+    const fromOrder = bill.order_id
+      ? await trx
+          .selectFrom('orders')
+          .select(['id', 'seq'])
+          .where('id', '=', bill.order_id)
+          .executeTakeFirst()
+      : undefined;
     const [lines, creator] = await Promise.all([
       trx
         .selectFrom('bill_lines')
@@ -1404,6 +1548,7 @@ export class BillsService {
       },
       taxGroups: [...groups.values()].sort((a, b) => a.rateBps - b.rateBps),
       invoiceNumber: bill.invoice_number,
+      order: fromOrder ? { id: fromOrder.id, number: fromOrder.seq } : null,
       documentType: bill.document_type,
       seller: (bill.seller as Seller | null) ?? null,
       businessDate: bill.business_date,
