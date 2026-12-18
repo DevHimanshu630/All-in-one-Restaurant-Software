@@ -237,7 +237,8 @@ export class CashRegisterService {
     };
   }
 
-  private async summary(trx: Trx, session: SessionRow) {
+  /** What the drawer of a session holds now, and how it got there. */
+  async summary(trx: Trx, session: SessionRow) {
     const sum = (rows: { amount: unknown }[]) => Number(rows[0]?.amount ?? 0);
     const cash = sum(
       await trx
@@ -255,7 +256,13 @@ export class CashRegisterService {
       .execute();
     const moved = (type: 'in' | 'out') =>
       Number(movements.find((m) => m.type === type)?.amount ?? 0);
-    const cashRefundsPaise = 0;
+    const cashRefundsPaise = sum(
+      await trx
+        .selectFrom('refunds')
+        .select((eb) => eb.fn.sum('amount_paise').as('amount'))
+        .where('cash_session_id', '=', session.id)
+        .execute(),
+    );
     return {
       cashSalesPaise: cash,
       cashRefundsPaise,

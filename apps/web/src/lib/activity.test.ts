@@ -82,6 +82,15 @@ describe("describeActivity", () => {
     expect(describeActivity(entry("cash.register_closed", { expectedPaise: 100, countedPaise: 100, differencePaise: 0 }), nameOf)).toMatchObject({ detail: "Counted ₹1.00, expected ₹1.00: matches", tone: "success" });
   });
 
+  it("puts refunds and the cancelling of issued bills in words", () => {
+    expect(describeActivity(entry("bill.refunded", { outletName: "Andheri", invoiceNumber: "AND-2627-000012", method: "cash", amountPaise: 2000, reason: "Cold tea", full: false }), nameOf)).toEqual({
+      title: "Refunded ₹20.00 by cash on bill AND-2627-000012 at Andheri",
+      detail: "Reason: Cold tea",
+      tone: "danger",
+    });
+    expect(describeActivity(entry("bill.cancelled", { invoiceNumber: "AND-2627-000012", totalPaise: 4200, reason: "Guest left" }), nameOf).title).toBe("Cancelled bill AND-2627-000012 of ₹42.00");
+  });
+
   it("shows an action it does not know as it is stored", () => {
     expect(describeActivity(entry("billing.refunded"), nameOf).title).toBe("billing.refunded");
   });

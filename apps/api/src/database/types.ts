@@ -439,6 +439,46 @@ export interface PaymentsTable {
   created_at: Generated<Date>;
 }
 
+export interface RefundsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  bill_id: string;
+  method: PaymentMethod;
+  amount_paise: number;
+  reason: string;
+  items: ColumnType<unknown, string | undefined, string>;
+  cash_session_id: string | null;
+  idempotency_key: string;
+  created_by: string;
+  created_at: Generated<Date>;
+}
+
+export interface BillPrintsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  bill_id: string;
+  duplicate: boolean;
+  printed_by: string;
+  printed_at: Generated<Date>;
+}
+
+export type PrinterPurpose = 'receipt' | 'kitchen';
+export type PaperWidth = '58mm' | '80mm' | 'a4';
+
+export interface PrintersTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  name: string;
+  purpose: PrinterPurpose;
+  paper_width: PaperWidth;
+  is_default: Generated<boolean>;
+  status: Generated<'active' | 'inactive'>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
 /** Every table the API can query. Add a table here when a migration creates it. */
 export interface Database {
   tenants: TenantsTable;
@@ -465,4 +505,7 @@ export interface Database {
   cash_sessions: CashSessionsTable;
   cash_movements: CashMovementsTable;
   payments: PaymentsTable;
+  refunds: RefundsTable;
+  bill_prints: BillPrintsTable;
+  printers: PrintersTable;
 }

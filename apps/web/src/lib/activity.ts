@@ -269,7 +269,13 @@ export function describeActivity(
     case "bill.line_quantity_reduced":
       return { title: `Reduced ${String(d.item ?? "an item")} sent to the kitchen from ${String(d.from ?? "")} to ${String(d.to ?? "")}${atOutlet(d)}`, detail: reasonOf(d), tone: "danger" };
     case "bill.cancelled":
-      return { title: `Cancelled a bill${typeof d.totalPaise === "number" && d.totalPaise > 0 ? ` of ${formatInr(d.totalPaise)}` : ""}${atOutlet(d)}`, detail: reasonOf(d), tone: "danger" };
+      return { title: `Cancelled ${typeof d.invoiceNumber === "string" && d.invoiceNumber ? `bill ${d.invoiceNumber}` : "a bill"}${typeof d.totalPaise === "number" && d.totalPaise > 0 ? ` of ${formatInr(d.totalPaise)}` : ""}${atOutlet(d)}`, detail: reasonOf(d), tone: "danger" };
+    case "bill.refunded":
+      return {
+        title: `Refunded ${formatInr(Number(d.amountPaise) || 0)} by ${d.method === "upi" ? "UPI" : String(d.method ?? "")} on bill ${String(d.invoiceNumber ?? "")}${atOutlet(d)}`,
+        detail: [reasonOf(d), d.full ? "Everything paid is now refunded" : ""].filter(Boolean).join(" · "),
+        tone: "danger",
+      };
     case "bill.issued":
       return { title: `Issued bill ${String(d.invoiceNumber ?? "")}${typeof d.totalPaise === "number" ? ` for ${formatInr(d.totalPaise)}` : ""}${atOutlet(d)}`, tone: "neutral" };
     case "bill.payment_recorded":

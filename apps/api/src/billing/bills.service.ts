@@ -76,6 +76,15 @@ export interface IssueContext {
   footer: string;
 }
 
+const EVENT_ORDER = [
+  'created',
+  'issued',
+  'payment',
+  'refund',
+  'printed',
+  'cancelled',
+];
+
 const pgError = (error: unknown) =>
   (error ?? {}) as { code?: string; constraint?: string };
 
@@ -573,8 +582,64 @@ export class BillsService {
     });
   }
 
-  /** Cancels a bill that is still a draft. It is kept, with the reason. */
-  async cancelDraft(
+  /**
+   * Cancels a bill. It is kept, with the reason, and an issued bill keeps its
+   * number. A draft can be cancelled by anyone who bills; an issued bill only
+   * by a manager or owner, and only when no money is held against it.
+   */
+  async cancel(
+    actor: AuthContext,
+    billId: string,
+    reason: string,
+  ): Promise<Bill> {
+    const header = await this.tenantDb.run((trx) =>
+      this.find(trx, actor, billId),
+    );
+    if (header.status === 'draft')
+      return this.cancelDraft(actor, billId, reason);
+    this.assertMayManage(
+      actor,
+      'Only a manager or owner can cancel a bill that has been issued.',
+    );
+    return this.tenantDb.run(async (trx) => {
+      const bill = await this.lock(trx, billId);
+      if (bill.status === 'cancelled') {
+        throw new ApiException(
+          409,
+          'BILL_CANCELLED',
+          'This bill is already cancelled.',
+        );
+      }
+      if (bill.paid_paise - bill.refunded_paise > 0) {
+        throw new ApiException(
+          409,
+          'BILL_HAS_PAYMENTS',
+          'This bill has payments. Refund them first, then cancel it.',
+        );
+      }
+      const cancelled = await trx
+        .updateTable('bills')
+        .set({
+          status: 'cancelled',
+          cancelled_at: new Date(),
+          cancelled_by: actor.userId,
+          cancel_reason: reason,
+        })
+        .where('id', '=', billId)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      await this.audit(trx, actor, 'bill.cancelled', {
+        billId,
+        outletId: bill.outlet_id,
+        invoiceNumber: bill.invoice_number,
+        totalPaise: bill.total_paise,
+        reason,
+      });
+      return this.toBill(trx, cancelled);
+    });
+  }
+
+  private async cancelDraft(
     actor: AuthContext,
     billId: string,
     reason: string,
@@ -760,7 +825,8 @@ export class BillsService {
               : 'bill',
         seller: JSON.stringify(seller),
         business_date: day,
-        finalised_at: now,
+        // The database's clock, like the payment that may follow in the same step.
+        finalised_at: sql<Date>`now()`,
         finalised_by: actor.userId,
       })
       .where('id', '=', bill.id)
@@ -1005,7 +1071,7 @@ export class BillsService {
     return permissionsFor(actor.role).includes('billing.manage');
   }
 
-  private assertMayManage(actor: AuthContext, message: string): void {
+  assertMayManage(actor: AuthContext, message: string): void {
     if (!this.mayManage(actor)) throw forbidden(message);
   }
 
@@ -1048,13 +1114,103 @@ export class BillsService {
       .where('payments.bill_id', '=', bill.id)
       .orderBy('payments.created_at')
       .execute();
-    const issuer = bill.finalised_by
-      ? await trx
-          .selectFrom('users')
-          .select('name')
-          .where('id', '=', bill.finalised_by)
-          .executeTakeFirst()
-      : undefined;
+    const refunds = await trx
+      .selectFrom('refunds')
+      .innerJoin('users', 'users.id', 'refunds.created_by')
+      .selectAll('refunds')
+      .select('users.name as created_by_name')
+      .where('refunds.bill_id', '=', bill.id)
+      .orderBy('refunds.created_at')
+      .execute();
+    const prints = await trx
+      .selectFrom('bill_prints')
+      .innerJoin('users', 'users.id', 'bill_prints.printed_by')
+      .select(['bill_prints.duplicate', 'bill_prints.printed_at'])
+      .select('users.name as printed_by_name')
+      .where('bill_prints.bill_id', '=', bill.id)
+      .orderBy('bill_prints.printed_at')
+      .execute();
+    const people = await trx
+      .selectFrom('users')
+      .select(['id', 'name'])
+      .where(
+        'id',
+        'in',
+        [bill.created_by, bill.finalised_by, bill.cancelled_by].filter(
+          (id): id is string => id !== null,
+        ),
+      )
+      .execute();
+    const nameOf = (id: string | null) =>
+      people.find((p) => p.id === id)?.name ?? null;
+    const issuer = { name: nameOf(bill.finalised_by) };
+    const left = (method: PaymentMethod) =>
+      payments
+        .filter((p) => p.method === method)
+        .reduce((sum, p) => sum + p.amount_paise, 0) -
+      refunds
+        .filter((r) => r.method === method)
+        .reduce((sum, r) => sum + r.amount_paise, 0);
+    const methodWord = { cash: 'Cash', card: 'Card', upi: 'UPI' } as const;
+    const events: Bill['events'] = [
+      {
+        type: 'created' as const,
+        at: bill.created_at,
+        byName: nameOf(bill.created_by) ?? '',
+        detail: null,
+        amountPaise: null,
+      },
+      ...(bill.finalised_at
+        ? [
+            {
+              type: 'issued' as const,
+              at: bill.finalised_at,
+              byName: nameOf(bill.finalised_by) ?? '',
+              detail: bill.invoice_number,
+              amountPaise: bill.total_paise,
+            },
+          ]
+        : []),
+      ...payments.map((p) => ({
+        type: 'payment' as const,
+        at: p.created_at,
+        byName: p.created_by_name,
+        detail: [methodWord[p.method], p.reference].filter(Boolean).join(' · '),
+        amountPaise: p.amount_paise,
+      })),
+      ...refunds.map((r) => ({
+        type: 'refund' as const,
+        at: r.created_at,
+        byName: r.created_by_name,
+        detail: `${methodWord[r.method]} · ${r.reason}`,
+        amountPaise: r.amount_paise,
+      })),
+      ...prints.map((p) => ({
+        type: 'printed' as const,
+        at: p.printed_at,
+        byName: p.printed_by_name,
+        detail: p.duplicate ? 'Duplicate copy' : null,
+        amountPaise: null,
+      })),
+      ...(bill.cancelled_at
+        ? [
+            {
+              type: 'cancelled' as const,
+              at: bill.cancelled_at,
+              byName: nameOf(bill.cancelled_by) ?? '',
+              detail: bill.cancel_reason,
+              amountPaise: null,
+            },
+          ]
+        : []),
+    ]
+      // Things done in one step share a time: they are told in the order they happen.
+      .sort(
+        (a, b) =>
+          a.at.getTime() - b.at.getTime() ||
+          EVENT_ORDER.indexOf(a.type) - EVENT_ORDER.indexOf(b.type),
+      )
+      .map((event) => ({ ...event, at: event.at.toISOString() }));
     const [lines, creator] = await Promise.all([
       trx
         .selectFrom('bill_lines')
@@ -1160,6 +1316,7 @@ export class BillsService {
         totalPaise: bill.total_paise,
         paidPaise: bill.paid_paise,
         duePaise: bill.total_paise - bill.paid_paise,
+        refundedPaise: bill.refunded_paise,
       },
       taxGroups: [...groups.values()].sort((a, b) => a.rateBps - b.rateBps),
       invoiceNumber: bill.invoice_number,
@@ -1167,7 +1324,7 @@ export class BillsService {
       seller: (bill.seller as Seller | null) ?? null,
       businessDate: bill.business_date,
       issuedAt: bill.finalised_at?.toISOString() ?? null,
-      issuedByName: issuer?.name ?? null,
+      issuedByName: issuer.name,
       payments: payments.map((payment) => ({
         id: payment.id,
         method: payment.method,
@@ -1179,7 +1336,21 @@ export class BillsService {
         createdAt: payment.created_at.toISOString(),
         createdByName: payment.created_by_name,
       })),
+      refunds: refunds.map((refund) => ({
+        id: refund.id,
+        method: refund.method,
+        amountPaise: refund.amount_paise,
+        reason: refund.reason,
+        items: refund.items as { name: string; quantity: number }[],
+        createdAt: refund.created_at.toISOString(),
+        createdByName: refund.created_by_name,
+      })),
+      refundable: { cash: left('cash'), card: left('card'), upi: left('upi') },
+      printCount: prints.length,
+      events,
       cancelReason: bill.cancel_reason,
+      cancelledAt: bill.cancelled_at?.toISOString() ?? null,
+      cancelledByName: nameOf(bill.cancelled_by),
       createdAt: bill.created_at.toISOString(),
       createdByName: creator?.name ?? '',
     };

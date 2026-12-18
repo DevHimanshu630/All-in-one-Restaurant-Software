@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Search, ShoppingBag, Wallet, X } from "lucide-react";
+import { History, Plus, Search, ShoppingBag, Wallet, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FoodMark } from "@/components/menu/food-mark";
@@ -370,7 +370,11 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
             </button>
           ))}
           {drafts.length === 0 && <p className="truncate text-sm text-muted">No open bills at {outletName}</p>}
-          <Link href="/pos/cash-register" className="ml-auto flex h-10 shrink-0 items-center gap-1.5 rounded-control border border-line bg-surface px-3.5 text-sm font-medium text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand">
+          <Link href="/pos/history" className="ml-auto flex h-10 shrink-0 items-center gap-1.5 rounded-control border border-line bg-surface px-3.5 text-sm font-medium text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand">
+            <History aria-hidden className="size-4 text-muted" />
+            History
+          </Link>
+          <Link href="/pos/cash-register" className="flex h-10 shrink-0 items-center gap-1.5 rounded-control border border-line bg-surface px-3.5 text-sm font-medium text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand">
             <Wallet aria-hidden className="size-4 text-muted" />
             Cash register
           </Link>

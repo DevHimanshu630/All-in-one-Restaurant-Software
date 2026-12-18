@@ -8,12 +8,14 @@ import {
   Patch,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { CurrentAuth, RequirePermission } from '../auth/auth.decorators.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { API_ERROR_EXAMPLE, apiErrorSchema } from '../common/api-error.js';
+import type { Paginated } from '../common/pagination.js';
 import { outletIdSchema } from '../outlets/outlets.schemas.js';
 import {
   type AddLineInput,
@@ -29,7 +31,14 @@ import {
   type CreateBillInput,
   cancelBillSchema,
   createBillSchema,
+  type BillHistoryQuery,
+  type BillHistoryRow,
+  billHistoryQuery,
+  billHistoryRowSchema,
+  cashierSchema,
   type DiscountInput,
+  type RefundInput,
+  refundSchema,
   type PaymentInput,
   paymentSchema,
   discountSchema,
@@ -44,7 +53,9 @@ import {
   updateLineSchema,
 } from './bills.schemas.js';
 import { BillsService } from './bills.service.js';
+import { BillHistoryService } from './bill-history.service.js';
 import { PaymentsService } from './payments.service.js';
+import { RefundsService } from './refunds.service.js';
 
 const INVALID = {
   status: 400,
@@ -76,7 +87,50 @@ const BILL = { status: 200, standardSchema: billSchema };
 @ApiResponse(FORBIDDEN)
 @ApiResponse(MISSING)
 export class OutletBillsController {
-  constructor(private readonly bills: BillsService) {}
+  constructor(
+    private readonly bills: BillsService,
+    private readonly history: BillHistoryService,
+  ) {}
+
+  @Get('history')
+  @ApiOperation({
+    summary: 'Every bill of an outlet',
+    description:
+      'Newest first, with paging. Drafts, paid, cancelled and refunded bills are all included; nothing is ever removed. `from` and `to` are business days. `status`: `draft`, `unpaid`, `part_paid`, `paid`, `refunded` (any money given back) or `cancelled`. `q` matches part of a bill number, a table or a customer. Everyone who bills at the outlet sees all its bills.',
+  })
+  @ApiResponse({
+    status: 200,
+    standardSchema: z.object({
+      data: z.array(billHistoryRowSchema),
+      meta: z.object({
+        page: z.number().int(),
+        pageSize: z.number().int(),
+        total: z.number().int(),
+        totalPages: z.number().int(),
+      }),
+    }),
+  })
+  @ApiResponse(INVALID)
+  listHistory(
+    @CurrentAuth() auth: AuthContext,
+    @Param('outletId', { schema: outletIdSchema }) outletId: string,
+    @Query({ schema: billHistoryQuery }) query: BillHistoryQuery,
+  ): Promise<Paginated<BillHistoryRow>> {
+    return this.history.list(auth, outletId, query);
+  }
+
+  @Get('cashiers')
+  @ApiOperation({
+    summary: 'The people who have billed at an outlet',
+    description: 'For the "cashier" filter of the billing history.',
+  })
+  @ApiResponse({ status: 200, standardSchema: z.array(cashierSchema) })
+  cashiers(
+    @CurrentAuth() auth: AuthContext,
+    @Param('outletId', { schema: outletIdSchema }) outletId: string,
+  ): Promise<{ id: string; name: string }[]> {
+    return this.history.cashiers(auth, outletId);
+  }
 
   @Get()
   @ApiOperation({
@@ -131,6 +185,7 @@ export class BillsController {
   constructor(
     private readonly bills: BillsService,
     private readonly payments: PaymentsService,
+    private readonly refunds: RefundsService,
   ) {}
 
   @Get()
@@ -314,11 +369,36 @@ export class BillsController {
     return this.payments.pay(auth, id, body);
   }
 
+  @Post('refunds')
+  @HttpCode(200)
+  @RequirePermission('billing.manage')
+  @ApiOperation({
+    summary: 'Refund money on a bill',
+    description:
+      'For managers and owners. A refund is a new record; the bill and its payments are not changed. Send `amountPaise`, or `items` (the amount is then worked out from them, GST included). The money goes back by a method the bill was paid with, and no more than was paid by it. Cash comes out of the open cash register. Card and UPI refunds are only recorded here; the money is returned outside this system. Always with a reason and an `idempotencyKey`.',
+  })
+  @ApiResponse(BILL)
+  @ApiResponse(INVALID)
+  @ApiResponse({
+    status: 409,
+    description:
+      'Nothing is left to refund, the bill is cancelled, the cash register is closed or holds too little cash.',
+    standardSchema: apiErrorSchema,
+  })
+  refund(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: billIdSchema }) id: string,
+    @Body({ schema: refundSchema }) body: RefundInput,
+  ): Promise<Bill> {
+    return this.refunds.refund(auth, id, body);
+  }
+
   @Post('cancel')
   @HttpCode(200)
   @ApiOperation({
-    summary: 'Cancel a draft bill',
-    description: 'The bill is kept, marked cancelled, with the reason.',
+    summary: 'Cancel a bill',
+    description:
+      'The bill is kept, marked cancelled, with the reason; an issued bill keeps its number, which is never used again. A draft can be cancelled by anyone who bills. An issued bill only by a manager or owner, and only when no money is held against it: refund the payments first (`BILL_HAS_PAYMENTS`).',
   })
   @ApiResponse(BILL)
   @ApiResponse(INVALID)
@@ -328,6 +408,6 @@ export class BillsController {
     @Param('id', { schema: billIdSchema }) id: string,
     @Body({ schema: cancelBillSchema }) body: CancelBillInput,
   ): Promise<Bill> {
-    return this.bills.cancelDraft(auth, id, body.reason);
+    return this.bills.cancel(auth, id, body.reason);
   }
 }
