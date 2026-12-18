@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, GripVertical, Info, Pencil, Percent, Plus, Puzzle, Search, Store, Trash2, UtensilsCrossed } from "lucide-react";
+import { Archive, ArchiveRestore, BookOpen, CircleCheck, CircleOff, ArrowDown, ArrowUp, GripVertical, Info, Pencil, Percent, Plus, Puzzle, Search, Store, Trash2, UtensilsCrossed } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
@@ -31,6 +31,7 @@ import {
   restoreItem,
   type TaxRate,
 } from "@/lib/menu";
+import { getOutletMenuSetup, setOutletMenuSwitches } from "@/lib/outlet-menu";
 import type { Page } from "@/lib/staff";
 import { CategoryDialog } from "./category-dialog";
 import { FoodMark } from "./food-mark";
@@ -60,8 +61,28 @@ function extras(item: Item): string {
 }
 
 /** Why an item cannot be ordered right now, if it cannot. */
-function ItemState({ item, categories }: { item: Item; categories: Category[] }) {
+/** What the outlet the person is working at has switched off. */
+interface OutletView {
+  id: string;
+  name: string;
+  offCategories: Set<string>;
+  offItems: Set<string>;
+  /** True for someone who cannot change the shared menu: their outlet is all that matters to them. */
+  only: boolean;
+}
+const offAtOutlet = (item: Item, view?: OutletView) => Boolean(view && (view.offItems.has(item.id) || view.offCategories.has(item.categoryId)));
+
+function ItemState({ item, categories, view }: { item: Item; categories: Category[]; view?: OutletView }) {
   if (item.archived) return <Badge>Archived</Badge>;
+  if (item.sellable && view && offAtOutlet(item, view)) {
+    // A branch manager needs the outlet's answer; an owner needs both.
+    return (
+      <span className="flex flex-wrap gap-1.5">
+        {!view.only && <Badge tone="success">On the menu</Badge>}
+        <Badge tone="warning">Not sold at {view.name}</Badge>
+      </span>
+    );
+  }
   if (item.status === "inactive") return <Badge tone="warning">Switched off</Badge>;
   if (!item.sellable) {
     const paused = categories.find((c) => c.id === item.categoryId)?.status === "inactive";
@@ -75,6 +96,7 @@ function CategoryList({
   selected,
   total,
   editor,
+  offCategories,
   onSelect,
   onEdit,
   onArchive,
@@ -85,6 +107,8 @@ function CategoryList({
   selected: string;
   total: number;
   editor: boolean;
+  /** Categories the outlet the person is working at does not sell. */
+  offCategories?: Set<string>;
   onSelect: (id: string) => void;
   onEdit: (category: Category) => void;
   onArchive: (category: Category) => void;
@@ -142,6 +166,7 @@ function CategoryList({
               <button type="button" aria-current={current ? "true" : undefined} onClick={() => onSelect(category.id)} className={cn(row, "min-w-0 flex-1 whitespace-nowrap lg:whitespace-normal lg:pl-1.5", current ? "font-semibold text-brand-strong" : "text-ink")}>
                 <span className="min-w-0 flex-1 truncate">{category.name}</span>
                 {category.status === "inactive" && <span className="rounded bg-warning-soft px-1.5 py-0.5 text-[11px] font-medium text-warning">Paused</span>}
+                {offCategories?.has(category.id) && <span className="rounded bg-warning-soft px-1.5 py-0.5 text-[11px] font-medium text-warning">Off here</span>}
                 <span className="text-xs font-normal text-muted">{category.itemCount}</span>
               </button>
               {editor && (
@@ -165,7 +190,37 @@ function CategoryList({
   );
 }
 
-function ItemRows({ items, categories, showCategory, editor, outletPrices, onArchive, onRestore }: { items: Item[]; categories: Category[]; showCategory: boolean; editor: boolean; /** True when prices can differ by outlet for this person. */ outletPrices: boolean; onArchive: (item: Item) => void; onRestore: (item: Item) => void }) {
+function ItemRows({
+  items,
+  categories,
+  showCategory,
+  editor,
+  outletPrices,
+  view,
+  onArchive,
+  onRestore,
+  onSell,
+}: {
+  items: Item[];
+  categories: Category[];
+  showCategory: boolean;
+  editor: boolean;
+  /** True when prices can differ by outlet for this person. */
+  outletPrices: boolean;
+  view?: OutletView;
+  onArchive: (item: Item) => void;
+  onRestore: (item: Item) => void;
+  /** Switches the item on or off at the outlet the person is working at. */
+  onSell: (item: Item, on: boolean) => void;
+}) {
+  const outletActions = (item: Item) => {
+    if (!view) return [];
+    // An item in a category the outlet does not sell is switched with the category.
+    if (view.offCategories.has(item.categoryId)) return [{ label: `${view.name}'s menu`, icon: BookOpen, href: `/outlets/menu?id=${view.id}` }];
+    return view.offItems.has(item.id)
+      ? [{ label: `Sell at ${view.name}`, icon: CircleCheck, onSelect: () => onSell(item, true) }]
+      : [{ label: `Stop selling at ${view.name}`, icon: CircleOff, onSelect: () => onSell(item, false) }];
+  };
   const actions = (item: Item) =>
     item.archived
       ? editor
@@ -174,6 +229,7 @@ function ItemRows({ items, categories, showCategory, editor, outletPrices, onArc
       : [
           ...(editor ? [{ label: "Edit", icon: Pencil, href: `/menu/item?id=${item.id}` }] : []),
           ...(outletPrices ? [{ label: "Prices by outlet", icon: Store, href: `/menu/prices?id=${item.id}` }] : []),
+          ...outletActions(item),
           ...(editor ? [{ label: "Archive", icon: Archive, onSelect: () => onArchive(item) }] : []),
         ];
   const title = (item: Item) =>
@@ -206,7 +262,7 @@ function ItemRows({ items, categories, showCategory, editor, outletPrices, onArc
         </thead>
         <tbody className="divide-y divide-line">
           {items.map((item) => (
-            <tr key={item.id} className={cn(!item.sellable && "bg-canvas/50")}>
+            <tr key={item.id} className={cn((!item.sellable || offAtOutlet(item, view)) && "bg-canvas/50")}>
               <td className="px-4 py-3">
                 <div className="flex items-start gap-2.5">
                   <FoodMark type={item.foodType} className="mt-0.5" />
@@ -222,7 +278,7 @@ function ItemRows({ items, categories, showCategory, editor, outletPrices, onArc
               </td>
               <td className="whitespace-nowrap px-4 py-3 text-right text-[15px] tabular-nums text-ink">{priceLabel(item)}</td>
               <td className="truncate px-4 py-3 text-sm text-muted">{item.tax.name}</td>
-              <td className="px-4 py-3"><ItemState item={item} categories={categories} /></td>
+              <td className="px-4 py-3"><ItemState item={item} categories={categories} view={view} /></td>
               <td className="px-1 py-2"><ActionMenu label={`Actions for ${item.name}`} items={actions(item)} /></td>
             </tr>
           ))}
@@ -244,7 +300,7 @@ function ItemRows({ items, categories, showCategory, editor, outletPrices, onArc
                 {extras(item) && <span>{extras(item)}</span>}
                 <span>{item.tax.name}</span>
               </p>
-              <div className="mt-2"><ItemState item={item} categories={categories} /></div>
+              <div className="mt-2"><ItemState item={item} categories={categories} view={view} /></div>
             </div>
             <ActionMenu label={`Actions for ${item.name}`} items={actions(item)} className="-mr-2 -mt-1" />
           </li>
@@ -261,6 +317,11 @@ function Menu() {
   const owner = can(session, "business.manage");
   // With one outlet there is one price. A manager who cannot edit the shared menu works in a restaurant with several outlets.
   const outletPrices = session.outlets.length > 1 || (!editor && session.outlets.length > 0);
+  // The menu is shared, but each outlet chooses what it sells. With more than one outlet in play,
+  // the list also says what the outlet the person is working at has switched off.
+  const { outlet } = useSession();
+  const showOutlet = Boolean(outlet) && outletPrices;
+  const [off, setOff] = useState<{ outletId: string; categories: string[]; items: string[] }>();
   const [view, setView] = useState<View>("current");
   const [categories, setCategories] = useState<Category[]>();
   const [archivedCategories, setArchivedCategories] = useState<Category[]>([]);
@@ -277,6 +338,16 @@ function Menu() {
   const [editing, setEditing] = useState<Category | "new">();
   const [confirm, setConfirm] = useState<{ kind: "archive-category" | "delete-category"; category: Category } | { kind: "archive-item"; item: Item }>();
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!outlet || !showOutlet) return;
+    const controller = new AbortController();
+    getOutletMenuSetup(outlet.id, null, controller.signal)
+      .then((setup) => setOff({ outletId: outlet.id, categories: setup.categories.filter((c) => !c.on).map((c) => c.id), items: setup.items.filter((i) => !i.on).map((i) => i.id) }))
+      // Without it the list still works; it just cannot say what the outlet has switched off.
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [outlet, showOutlet, reload]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -331,6 +402,8 @@ function Menu() {
   if (!categories) return <Spinner label="Loading the menu" />;
 
   const refresh = () => setReload((n) => n + 1);
+  const outletView: OutletView | undefined =
+    outlet && showOutlet && off?.outletId === outlet.id ? { id: outlet.id, name: outlet.name, offCategories: new Set(off.categories), offItems: new Set(off.items), only: !editor } : undefined;
   const total = categories.reduce((sum, c) => sum + c.itemCount, 0);
   const current = categories.find((c) => c.id === selected);
   const filtered = query !== "" || food !== "all";
@@ -405,7 +478,17 @@ function Menu() {
       {!editor && (
         <div className="mb-4 flex gap-2.5 rounded-control border border-line bg-surface p-3 text-sm text-muted">
           <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
-          <p>You can look at the menu here. Because it is shared by every outlet, only the owner, or a manager who works at every outlet, can change it. You can set your own outlet’s prices from the “…” next to an item.</p>
+          <p>You can look at the menu here. Because it is shared by every outlet, only the owner, or a manager who works at every outlet, can change it. {outlet ? (
+              <>
+                {" "}
+                What {outlet.name} sells and charges is yours to decide: use the “…” next to an item, or open{" "}
+                <Link href={`/outlets/menu?id=${outlet.id}`} className="font-medium text-brand hover:text-brand-strong hover:underline">
+                  {outlet.name}’s menu
+                </Link>
+                .
+              </>
+            ) : null}
+          </p>
         </div>
       )}
 
@@ -477,6 +560,7 @@ function Menu() {
                 selected={selected}
                 total={total}
                 editor={editor}
+                offCategories={outletView?.offCategories}
                 onSelect={select}
                 onEdit={setEditing}
                 onArchive={(category) => setConfirm({ kind: "archive-category", category })}
@@ -553,6 +637,11 @@ function Menu() {
                 showCategory={view === "archived" || selected === "all"}
                 editor={editor}
                 outletPrices={outletPrices}
+                view={outletView}
+                onSell={(item, on) => {
+                  if (!outlet) return;
+                  void run(() => setOutletMenuSwitches(outlet.id, { channel: null, items: [{ id: item.id, on }] }), on ? `${outlet.name} sells ${item.name} again.` : `${outlet.name} no longer sells ${item.name}. Other outlets are not affected.`);
+                }}
                 onArchive={(item) => setConfirm({ kind: "archive-item", item })}
                 onRestore={(item) => void run(() => restoreItem(item.id), `${item.name} is back on the menu.`)}
               />
