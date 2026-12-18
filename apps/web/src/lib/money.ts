@@ -11,6 +11,20 @@ export function groupIndian(digits: string): string {
   return `${rest},${last3}`;
 }
 
+/** "1,250.50" or "₹49.5" → paise. Undefined when it is not an amount with at most two decimals. */
+export function parseRupees(text: string): number | undefined {
+  const clean = text.trim().replace(/^₹/, "").replaceAll(",", "").trim();
+  if (!/^\d{1,7}(\.\d{1,2})?$/.test(clean)) return undefined;
+  const [whole, fraction = ""] = clean.split(".");
+  return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+}
+
+/** 12550 → "125.50", 12500 → "125": an amount as the text to edit. */
+export function rupeesInput(paise: number): string {
+  const fraction = paise % 100;
+  return fraction === 0 ? String(paise / 100) : `${Math.floor(paise / 100)}.${String(fraction).padStart(2, "0")}`;
+}
+
 /** 1234567850 paise → "₹1,23,45,678.50". Whole rupees drop the paise when `trim` is set. */
 export function formatInr(paise: number, options: { trim?: boolean } = {}): string {
   if (!Number.isSafeInteger(paise)) return "—";

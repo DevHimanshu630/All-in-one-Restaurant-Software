@@ -115,6 +115,120 @@ export type ServiceChargeInput = z.infer<typeof serviceChargeSchema>;
 export const cancelBillSchema = z.object({ reason });
 export type CancelBillInput = z.infer<typeof cancelBillSchema>;
 
+const paymentMethod = z.enum(['cash', 'card', 'upi'], {
+  error: 'Choose cash, card or UPI.',
+});
+const paise = (what: string) =>
+  z
+    .number({ error: `Enter ${what}.` })
+    .int({ error: 'Use at most two decimal places.' })
+    .min(1, { error: 'Enter more than 0.' })
+    .max(100_000_000, { error: 'Enter a smaller amount.' });
+
+/**
+ * One part of a bill's payment. Cash: send what the guest handed over; the
+ * change is worked out. Card or UPI: send the amount, which cannot be more
+ * than what is still due.
+ */
+export const paymentSchema = z
+  .object({
+    /** Made by the till for each attempt. The same key never makes a second payment. */
+    idempotencyKey: z.uuid({ error: 'Invalid payment key.' }),
+    method: paymentMethod,
+    /** What goes towards the bill. For cash it may be left out: all that is due, or all that was handed over if less. */
+    amountPaise: paise('the amount').optional(),
+    /** Cash only: what the guest handed over. */
+    tenderedPaise: paise('the cash received').optional(),
+    /** The UPI transaction number or the card machine's approval number. */
+    reference: z.preprocess(
+      blankToNull,
+      z
+        .string()
+        .trim()
+        .regex(/^[A-Za-z0-9/-]{4,40}$/, {
+          error: 'Use 4 to 40 letters or digits.',
+        })
+        .nullable()
+        .optional(),
+    ),
+    cardLast4: z.preprocess(
+      blankToNull,
+      z
+        .string()
+        .trim()
+        .regex(/^\d{4}$/, { error: 'Enter the last 4 digits only.' })
+        .nullable()
+        .optional(),
+    ),
+  })
+  .superRefine((p, ctx) => {
+    if (p.method === 'cash' && p.tenderedPaise === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['tenderedPaise'],
+        message: 'Enter the cash received.',
+      });
+    }
+    if (p.method !== 'cash' && p.amountPaise === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['amountPaise'],
+        message: 'Enter the amount.',
+      });
+    }
+    if (p.method !== 'cash' && p.tenderedPaise !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['tenderedPaise'],
+        message: 'Only cash has an amount received.',
+      });
+    }
+    if (p.method !== 'card' && p.cardLast4) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['cardLast4'],
+        message: 'Only a card payment has card digits.',
+      });
+    }
+    // A whole card number must never be typed into, or kept by, this system.
+    if (p.reference && /^\d{12,19}$/.test(p.reference) && p.method === 'card') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['reference'],
+        message:
+          'Enter the approval number from the card machine, never the card number.',
+      });
+    }
+  });
+export type PaymentInput = z.infer<typeof paymentSchema>;
+
+export const paymentOutSchema = z.object({
+  id: z.uuid(),
+  method: paymentMethod,
+  amountPaise: z.number().int(),
+  tenderedPaise: z.number().int().nullable(),
+  changePaise: z.number().int(),
+  reference: z.string().nullable(),
+  cardLast4: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  createdByName: z.string(),
+});
+
+/** The seller's details as printed on an issued bill. */
+export const sellerSchema = z.object({
+  restaurantName: z.string(),
+  legalName: z.string().nullable(),
+  outletName: z.string(),
+  addressLines: z.array(z.string()),
+  stateCode: z.string().nullable(),
+  phone: z.string().nullable(),
+  gstin: z.string().nullable(),
+  fssaiNumber: z.string().nullable(),
+  header: z.string(),
+  footer: z.string(),
+});
+export type Seller = z.infer<typeof sellerSchema>;
+
 export const listBillsQuery = z.object({
   /** `open`: bills still being made or waiting for payment. */
   status: z.enum(['open']).default('open'),
@@ -198,6 +312,15 @@ export const billSchema = z.object({
     }),
   ),
   invoiceNumber: z.string().nullable(),
+  /** What the issued document is: a tax invoice (regular GST), a bill of supply (composition) or a plain bill. Null for a draft. */
+  documentType: z.enum(['tax_invoice', 'bill_of_supply', 'bill']).nullable(),
+  seller: sellerSchema.nullable(),
+  /** The business day the bill was issued on, `YYYY-MM-DD`. */
+  businessDate: z.string().nullable(),
+  issuedAt: z.iso.datetime().nullable(),
+  issuedByName: z.string().nullable(),
+  payments: z.array(paymentOutSchema),
+  cancelReason: z.string().nullable(),
   createdAt: z.iso.datetime(),
   createdByName: z.string(),
 });
@@ -229,5 +352,7 @@ export const billingSetupSchema = z.object({
   chargeTax: z.boolean(),
   /** The most this person may discount a bill by; null for no limit. */
   discountLimitBps: z.number().int().nullable(),
+  /** How guests can pay at this outlet, in the order to offer them. */
+  paymentMethods: z.array(z.enum(['cash', 'card', 'upi'])),
 });
 export type BillingSetup = z.infer<typeof billingSetupSchema>;

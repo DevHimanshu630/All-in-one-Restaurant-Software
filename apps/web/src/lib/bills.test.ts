@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billTitle, discountText, discountValueText, lineChoices, needsChoices, parseDiscountValue, priceLabel, rateText, searchItems, unitsOn } from "./bills";
+import { billTitle, cashSuggestions, paymentText, discountText, discountValueText, lineChoices, needsChoices, parseDiscountValue, priceLabel, rateText, searchItems, unitsOn } from "./bills";
 
 describe("discount values", () => {
   it("reads a percentage in hundredths of a percent", () => {
@@ -67,5 +67,19 @@ describe("menu on the billing screen", () => {
     expect(searchItems(items, "t").map((i) => i.name)).toEqual(["Tea", "Butter naan", "Paneer tikka", "Iced tea"]);
     expect(searchItems(items, "")).toBe(items);
     expect(searchItems(items, "zzz")).toEqual([]);
+  });
+});
+
+describe("payments", () => {
+  it("suggests the exact amount and the next round notes", () => {
+    expect(cashSuggestions(41000)).toEqual([41000, 45000, 50000, 60000]);
+    expect(cashSuggestions(4200)).toEqual([4200, 5000, 10000, 20000]);
+    expect(cashSuggestions(50000)).toEqual([50000, 60000, 200000]);
+    expect(cashSuggestions(199950)).toEqual([199950, 200000]);
+  });
+  it("describes a payment in a line", () => {
+    expect(paymentText({ method: "cash", reference: null, cardLast4: null })).toBe("Cash");
+    expect(paymentText({ method: "upi", reference: "434512345678", cardLast4: null })).toBe("UPI · 434512345678");
+    expect(paymentText({ method: "card", reference: "A1B2C3", cardLast4: "4242" })).toBe("Card · A1B2C3 · ending 4242");
   });
 });

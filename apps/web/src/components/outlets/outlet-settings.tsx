@@ -249,9 +249,9 @@ function SettingsForm({ source }: { source: Source }) {
             name="billPrefix"
             autoComplete="off"
             autoCapitalize="characters"
-            maxLength={10}
+            maxLength={5}
             className="sm:col-span-2"
-            hint={`Bill numbers start with this, for example ${values.billPrefix.trim().toUpperCase() || "BAN"}-000123.`}
+            hint={`Bill numbers start with this, then the financial year and a running number, for example ${values.billPrefix.trim().toUpperCase() || "BAN"}-2627-000123.`}
             value={values.billPrefix}
             onChange={(e) => set("billPrefix", e.target.value.toUpperCase())}
             error={errors.billPrefix}

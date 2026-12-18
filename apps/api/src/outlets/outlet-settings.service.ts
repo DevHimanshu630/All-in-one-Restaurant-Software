@@ -353,7 +353,8 @@ export class OutletSettingsService {
       BUILT_IN_SETTINGS,
       await this.storedDefaults(trx),
     );
-    return { ...shared, billPrefix: code };
+    // A long outlet code is cut to what fits in an invoice number.
+    return { ...shared, billPrefix: code.slice(0, 5) };
   }
 
   private async outlet(trx: Trx, id: string, lock = false) {

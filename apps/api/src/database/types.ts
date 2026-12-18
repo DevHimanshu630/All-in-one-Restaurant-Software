@@ -393,6 +393,52 @@ export interface InvoiceSequencesTable {
   last_seq: Generated<number>;
 }
 
+export type PaymentMethod = 'cash' | 'card' | 'upi';
+
+export interface CashSessionsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  status: Generated<'open' | 'closed'>;
+  opening_paise: number;
+  opened_by: string;
+  opened_at: Generated<Date>;
+  expected_paise: number | null;
+  counted_paise: number | null;
+  difference_paise: number | null;
+  close_note: string | null;
+  closed_by: string | null;
+  closed_at: NullableTimestamp;
+}
+
+export interface CashMovementsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  session_id: string;
+  type: 'in' | 'out';
+  amount_paise: number;
+  reason: string;
+  created_by: string;
+  created_at: Generated<Date>;
+}
+
+export interface PaymentsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  bill_id: string;
+  method: PaymentMethod;
+  amount_paise: number;
+  tendered_paise: number | null;
+  change_paise: Generated<number>;
+  reference: string | null;
+  card_last4: string | null;
+  cash_session_id: string | null;
+  idempotency_key: string;
+  created_by: string;
+  created_at: Generated<Date>;
+}
+
 /** Every table the API can query. Add a table here when a migration creates it. */
 export interface Database {
   tenants: TenantsTable;
@@ -416,4 +462,7 @@ export interface Database {
   bills: BillsTable;
   bill_lines: BillLinesTable;
   invoice_sequences: InvoiceSequencesTable;
+  cash_sessions: CashSessionsTable;
+  cash_movements: CashMovementsTable;
+  payments: PaymentsTable;
 }

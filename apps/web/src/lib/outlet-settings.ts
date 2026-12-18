@@ -72,5 +72,5 @@ export function serviceChargeProblem(value: string): string | undefined {
 }
 
 export function billPrefixProblem(value: string): string | undefined {
-  return /^[A-Za-z0-9/-]{1,10}$/.test(value.trim()) ? undefined : 'Use 1 to 10 letters, digits, "-" or "/".';
+  return /^[A-Za-z0-9]{1,5}$/.test(value.trim()) ? undefined : "Use 1 to 5 letters or digits.";
 }

@@ -69,8 +69,49 @@ export interface Bill {
   };
   taxGroups: { rateBps: number; taxablePaise: number; cgstPaise: number; sgstPaise: number }[];
   invoiceNumber: string | null;
+  documentType: "tax_invoice" | "bill_of_supply" | "bill" | null;
+  seller: Seller | null;
+  businessDate: string | null;
+  issuedAt: string | null;
+  issuedByName: string | null;
+  payments: Payment[];
+  cancelReason: string | null;
   createdAt: string;
   createdByName: string;
+}
+
+export type PaymentMethod = "cash" | "card" | "upi";
+export interface Payment {
+  id: string;
+  method: PaymentMethod;
+  amountPaise: number;
+  tenderedPaise: number | null;
+  changePaise: number;
+  reference: string | null;
+  cardLast4: string | null;
+  createdAt: string;
+  createdByName: string;
+}
+/** The seller's details as printed on an issued bill. */
+export interface Seller {
+  restaurantName: string;
+  legalName: string | null;
+  outletName: string;
+  addressLines: string[];
+  stateCode: string | null;
+  phone: string | null;
+  gstin: string | null;
+  fssaiNumber: string | null;
+  header: string;
+  footer: string;
+}
+export interface PaymentInput {
+  idempotencyKey: string;
+  method: PaymentMethod;
+  amountPaise?: number;
+  tenderedPaise?: number;
+  reference?: string;
+  cardLast4?: string;
 }
 
 export interface BillSummary {
@@ -95,6 +136,7 @@ export interface BillingSetup {
   chargeTax: boolean;
   /** The most this person may discount a bill by; null for no limit. */
   discountLimitBps: number | null;
+  paymentMethods: PaymentMethod[];
 }
 
 export interface CustomerInput {
@@ -122,6 +164,26 @@ export const setBillDiscount = (id: string, discount: DiscountInput | null) =>
 export const setBillServiceCharge = (id: string, apply: boolean, reason?: string) =>
   api<Bill>(`/bills/${id}/service-charge`, { method: "PUT", body: { apply, reason } });
 export const cancelBill = (id: string, reason: string) => api<Bill>(`/bills/${id}/cancel`, { method: "POST", body: { reason } });
+
+export const finaliseBill = (id: string) => api<Bill>(`/bills/${id}/finalise`, { method: "POST" });
+export const payBill = (id: string, input: PaymentInput) => api<Bill>(`/bills/${id}/payments`, { method: "POST", body: input });
+
+export const METHOD_LABELS: Record<PaymentMethod, string> = { cash: "Cash", upi: "UPI", card: "Card" };
+
+/** "Cash", "UPI · 434512345678", "Card · A1B2C3 · ending 4242". */
+export function paymentText(payment: Pick<Payment, "method" | "reference" | "cardLast4">): string {
+  return [METHOD_LABELS[payment.method], payment.reference, payment.cardLast4 ? `ending ${payment.cardLast4}` : null].filter(Boolean).join(" · ");
+}
+
+/** What a cashier is likely to be handed for an amount: the exact sum, then the next round notes. */
+export function cashSuggestions(duePaise: number): number[] {
+  const steps = [1000, 5000, 10000, 20000, 50000, 200000];
+  const ups = steps.map((step) => Math.ceil(duePaise / step) * step).filter((amount) => amount > duePaise);
+  return [duePaise, ...new Set(ups)].slice(0, 4);
+}
+
+/** "Unpaid", "Part paid", "Paid"...: the state of a bill in a word or two. */
+export const STATUS_LABELS: Record<BillStatus, string> = { draft: "Open", finalised: "Unpaid", partially_paid: "Part paid", paid: "Paid", cancelled: "Cancelled" };
 
 /** "12.5" → 1250 for a percentage, "49.50" → 4950 paise for an amount; undefined when it is not a usable number. */
 export function parseDiscountValue(type: DiscountType, text: string): number | undefined {

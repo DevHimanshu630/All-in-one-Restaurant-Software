@@ -270,6 +270,29 @@ export function describeActivity(
       return { title: `Reduced ${String(d.item ?? "an item")} sent to the kitchen from ${String(d.from ?? "")} to ${String(d.to ?? "")}${atOutlet(d)}`, detail: reasonOf(d), tone: "danger" };
     case "bill.cancelled":
       return { title: `Cancelled a bill${typeof d.totalPaise === "number" && d.totalPaise > 0 ? ` of ${formatInr(d.totalPaise)}` : ""}${atOutlet(d)}`, detail: reasonOf(d), tone: "danger" };
+    case "bill.issued":
+      return { title: `Issued bill ${String(d.invoiceNumber ?? "")}${typeof d.totalPaise === "number" ? ` for ${formatInr(d.totalPaise)}` : ""}${atOutlet(d)}`, tone: "neutral" };
+    case "bill.payment_recorded":
+      return {
+        title: `Took ${formatInr(Number(d.amountPaise) || 0)} by ${d.method === "upi" ? "UPI" : String(d.method ?? "")} for bill ${String(d.invoiceNumber ?? "")}${atOutlet(d)}`,
+        detail: [d.paidInFull ? "Paid in full" : "Part payment", typeof d.reference === "string" && d.reference ? `Reference: ${d.reference}` : ""].filter(Boolean).join(" · "),
+        tone: "success",
+      };
+    case "cash.register_opened":
+      return { title: `Opened the cash register${atOutlet(d)}`, detail: `Opening cash: ${formatInr(Number(d.openingPaise) || 0)}`, tone: "neutral" };
+    case "cash.added":
+      return { title: `Put ${formatInr(Number(d.amountPaise) || 0)} into the cash drawer${atOutlet(d)}`, detail: reasonOf(d), tone: "neutral" };
+    case "cash.taken_out":
+      return { title: `Took ${formatInr(Number(d.amountPaise) || 0)} out of the cash drawer${atOutlet(d)}`, detail: reasonOf(d), tone: "warning" };
+    case "cash.register_closed": {
+      const difference = Number(d.differencePaise) || 0;
+      const note = typeof d.note === "string" && d.note ? ` · Note: ${d.note}` : "";
+      return {
+        title: `Closed the cash register${atOutlet(d)}`,
+        detail: `Counted ${formatInr(Number(d.countedPaise) || 0)}, expected ${formatInr(Number(d.expectedPaise) || 0)}: ${difference === 0 ? "matches" : `${formatInr(Math.abs(difference))} ${difference < 0 ? "short" : "over"}`}${note}`,
+        tone: difference === 0 ? "success" : "danger",
+      };
+    }
     case "restaurant.onboarding_completed":
       return { title: "Finished setting up the restaurant", tone: "success" };
     case "restaurant.outlet_defaults_updated":

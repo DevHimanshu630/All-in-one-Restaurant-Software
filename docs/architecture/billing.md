@@ -71,6 +71,55 @@ A line not yet sent to the kitchen can be removed freely. One that was sent can 
 - **Managers and owners** (permission `billing.manage`) have no limit.
 - A discount can never be more than the amount it is taken from.
 
+## Issuing a bill (the invoice)
+
+`POST /bills/:id/finalise`, or the first payment, **issues** the bill. In one transaction:
+
+1. the amounts are worked out one last time with the outlet's current settings;
+2. the bill gets its number;
+3. the seller's details (restaurant and legal name, outlet address, GSTIN, FSSAI number, bill header and footer) are copied onto the bill as `seller`;
+4. the business date is stored (an outlet whose day starts at 04:00 puts a 01:30 bill on the day before).
+
+After that nothing on the bill changes: every change endpoint answers `409 BILL_NOT_EDITABLE`. Corrections are made by refund or cancellation.
+
+**Number:** `PREFIX-FY-RUNNING`, for example `BAN-2627-000123`.
+
+- `PREFIX` is the outlet's bill number prefix: 1 to 5 letters or digits (its outlet code by default).
+- `FY` is the Indian financial year, April to March: `2627` for 2026-27.
+- The running number starts at 1 each financial year for each outlet. It is taken from `invoice_sequences` with the row locked, so two tills never get the same number and none is skipped.
+- GST allows 16 characters. With a prefix of up to 4 characters the running number has 6 digits; with 5 characters it has 5. The rules are in `invoice-number.ts`.
+- Two outlets of one restaurant cannot issue the same number: a unique index refuses it and the cashier is told to change the prefix.
+
+**Kind of document** (`documentType`): `tax_invoice` at a regular GST outlet, `bill_of_supply` at a composition outlet, `bill` at an unregistered outlet.
+
+A bill that comes to ₹0 is marked paid when it is issued. A bill with no items cannot be issued.
+
+## Payments
+
+Table `payments`: one row per part, so a bill can be paid in several ways. `POST /bills/:id/payments`.
+
+| Method | What is sent | Rules |
+|---|---|---|
+| Cash | `tenderedPaise`: what the guest handed over | The cash register must be open. What is over the amount due is `changePaise`. Less than the amount due is a part payment. |
+| UPI | `amountPaise`, optional `reference` | At most what is due. A reference cannot be used twice at an outlet. |
+| Card | `amountPaise`, optional `reference` (approval number) and `cardLast4` | At most what is due. A full card number is refused; card numbers, CVV and expiry are never stored. |
+
+- Only the methods switched on in the outlet's settings are accepted.
+- The bill is `partially_paid` until the parts add up to the total, then `paid`. A part-paid bill can stay open.
+- **No double payments:** the till sends a new `idempotencyKey` (UUID) with each attempt and the same key again on a retry. The key is unique in the database, so a double click or a retry after a lost reply returns the bill as it is and records nothing more.
+- Card and UPI are recorded by hand. Nothing here talks to a payment gateway or a card machine.
+
+## Cash register
+
+Tables `cash_sessions` and `cash_movements`. One drawer per outlet: a unique index allows one open session at a time.
+
+- **Open** with the cash in the drawer. The count of the last close is offered as the next opening cash.
+- **Cash in / cash out** for cash that is not a sale, always with a reason. Cash out cannot be more than the drawer holds.
+- **Expected cash** = opening + cash sales − cash refunds + cash in − cash out. Change given back is already left out of cash sales.
+- **Close** with the cash counted. Expected, counted and the difference are stored on the session, which never changes again. A difference needs a note. No approval step: managers and owners see every closed session, and a difference is marked "Check" in the activity log.
+- Closing locks the session row, and a cash payment locks it too, so a payment cannot slip in while the drawer is being counted.
+- Anyone who can bill may open, move cash and close. Closed sessions (`GET .../cash-register/sessions`) are for `billing.manage`.
+
 ## Endpoints
 
 All need `billing.use` and assignment to the outlet.
@@ -85,12 +134,17 @@ All need `billing.use` and assignment to the outlet.
 | `PUT` / `DELETE /bills/:id/discount` | Bill discount. |
 | `PUT /bills/:id/service-charge` | Take the service charge off, or put it back. |
 | `POST /bills/:id/cancel` | Cancel a draft, with a reason. The bill is kept. |
+| `POST /bills/:id/finalise` | Issue the bill: number, seller details, locked. |
+| `POST /bills/:id/payments` | Record one part of the payment. |
+| `GET /outlets/:outletId/cash-register` | The open session and what the drawer should hold. |
+| `POST .../cash-register/open` · `/movements` · `/close` | Open, cash in or out, close with a count. |
+| `GET .../cash-register/sessions` | Closed sessions, for managers and owners. |
 
 Every response is the whole bill with its amounts, so a screen never calculates money itself.
 
 ## The screen
 
-`apps/web/src/components/pos/`: `pos-page.tsx` (menu, open bills, state), `bill-panel.tsx` (the bill), `item-chooser.tsx` (sizes and add-ons), `bill-dialogs.tsx` (discount, reason, customer).
+`apps/web/src/components/pos/`: `pos-page.tsx` (menu, open bills, state), `bill-panel.tsx` (the bill), `item-chooser.tsx` (sizes and add-ons), `bill-dialogs.tsx` (discount, reason, customer), `payment-dialog.tsx` (cash, UPI, card, split), `cash-register.tsx` (the drawer, at `/pos/cash-register`).
 
 - Changes are sent **one after another** in the order they were tapped, so fast taps never overtake each other.
 - `/` jumps to search; ↑ and ↓ move through the matches; Enter adds the marked one. A short code matches before a name.

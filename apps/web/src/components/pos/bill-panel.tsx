@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowLeft, Minus, Percent, Plus, ReceiptText, Trash2, UserRound, X } from "lucide-react";
+import { ArrowLeft, Banknote, Minus, Percent, Plus, ReceiptText, Trash2, UserRound, X } from "lucide-react";
 import { useState } from "react";
 import { FoodMark } from "@/components/menu/food-mark";
 import { Button } from "@/components/ui/button";
-import { type Bill, type BillLine, discountText, lineChoices, rateText, unitsOn } from "@/lib/bills";
+import { type Bill, type BillLine, discountText, lineChoices, paymentText, rateText, STATUS_LABELS, unitsOn } from "@/lib/bills";
 import { cn } from "@/lib/cn";
 import type { Channel } from "@/lib/menu";
 import { formatInr } from "@/lib/money";
@@ -27,6 +27,7 @@ export interface BillPanelProps {
   onServiceCharge: (apply: boolean) => void;
   onCustomer: () => void;
   onCancel: () => void;
+  onPay: () => void;
   /** Phones show the bill over the menu; this goes back to the menu. */
   onBack: () => void;
 }
@@ -103,6 +104,8 @@ export function BillPanel(props: BillPanelProps) {
   const amounts = bill?.amounts;
   const units = bill ? unitsOn(bill) : 0;
   const included = bill?.pricesIncludeTax ? " (included)" : "";
+  /** Once issued, a bill can only be paid: nothing on it changes. */
+  const issued = bill !== undefined && bill.status !== "draft";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -112,14 +115,21 @@ export function BillPanel(props: BillPanelProps) {
             <button type="button" onClick={props.onBack} aria-label="Back to the menu" className="-ml-2 flex size-9 shrink-0 items-center justify-center rounded-control text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand lg:hidden">
               <ArrowLeft aria-hidden className="size-5" />
             </button>
-            <h2 className="truncate text-base font-semibold text-ink">{bill ? "Current bill" : "New bill"}</h2>
+            <h2 className="truncate text-base font-semibold text-ink">{issued ? `Bill no. ${bill.invoiceNumber}` : bill ? "Current bill" : "New bill"}</h2>
+            {issued && <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-medium", bill.status === "partially_paid" ? "bg-warning-soft text-warning" : "bg-danger-soft text-danger")}>{STATUS_LABELS[bill.status]}</span>}
             {busy && <span role="status" aria-label="Saving" className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-brand border-r-transparent" />}
           </div>
-          <button type="button" onClick={props.onCustomer} className="flex h-9 min-w-0 items-center gap-1.5 rounded-control border border-line px-2.5 text-sm font-medium text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand">
+          <button type="button" onClick={props.onCustomer} disabled={issued} className="flex h-9 min-w-0 items-center disabled:opacity-70 gap-1.5 rounded-control border border-line px-2.5 text-sm font-medium text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand">
             <UserRound aria-hidden className="size-4 shrink-0 text-muted" />
             <span className="truncate">{bill?.customerName ?? bill?.customerPhone ?? "Add customer"}</span>
           </button>
         </div>
+        {issued ? (
+          <p className="text-sm text-muted">
+            {CHANNEL_LABELS[orderType]}
+            {bill.tableLabel ? ` · Table ${bill.tableLabel}` : ""} · It has been issued, so its items cannot be changed.
+          </p>
+        ) : (
         <div className="flex items-center gap-2">
           {orderTypes.length > 1 && (
             <div role="radiogroup" aria-label="Order type" className="flex shrink-0 gap-1 rounded-control bg-canvas p-1" title={hasLines ? "Take the items off to change the order type: each has its own menu and prices." : undefined}>
@@ -140,6 +150,7 @@ export function BillPanel(props: BillPanelProps) {
           )}
           {orderType === "dine_in" ? <TableField key={bill?.id ?? "new"} initial={bill ? (bill.tableLabel ?? "") : props.draftTable} onCommit={props.onTable} /> : orderTypes.length === 1 && <p className="text-sm font-medium text-ink">{CHANNEL_LABELS[orderType]}</p>}
         </div>
+        )}
       </div>
 
       {!hasLines ? (
@@ -185,6 +196,12 @@ export function BillPanel(props: BillPanelProps) {
                     {line.itemDiscountPaise > 0 && <p className="text-xs text-muted line-through">{formatInr(line.grossPaise)}</p>}
                   </div>
                 </div>
+                {issued ? (
+                  <p className="mt-1 pl-5.5 text-xs text-muted">
+                    Qty {line.quantity}
+                    {line.discount ? ` · ${discountText(line.discount)}` : ""}
+                  </p>
+                ) : (
                 <div className="mt-2 flex items-center justify-between gap-2 pl-5.5">
                   <div className="flex items-center overflow-hidden rounded-control border border-line bg-surface">
                     {line.quantity > 1 ? (
@@ -218,6 +235,7 @@ export function BillPanel(props: BillPanelProps) {
                     )}
                   </div>
                 </div>
+                )}
               </li>
             );
           })}
@@ -231,23 +249,29 @@ export function BillPanel(props: BillPanelProps) {
             {amounts.itemDiscountPaise > 0 && <Row label="Item discounts" value={`- ${formatInr(amounts.itemDiscountPaise)}`} />}
             {bill.discount && (
               <Row label={`Bill discount (${discountText(bill.discount).replace(" off", "")})`} value={`- ${formatInr(amounts.billDiscountPaise)}`}>
-                <button type="button" onClick={props.onBillDiscount} className={linkClass}>
-                  Change
-                </button>
+                {!issued && (
+                  <button type="button" onClick={props.onBillDiscount} className={linkClass}>
+                    Change
+                  </button>
+                )}
               </Row>
             )}
             {bill.serviceCharge.rateBps > 0 &&
               (bill.serviceCharge.removed ? (
                 <Row muted label="Service charge removed" value={formatInr(0)}>
-                  <button type="button" onClick={() => props.onServiceCharge(true)} className={linkClass}>
-                    Add back
-                  </button>
+                  {!issued && (
+                    <button type="button" onClick={() => props.onServiceCharge(true)} className={linkClass}>
+                      Add back
+                    </button>
+                  )}
                 </Row>
               ) : (
                 <Row label={`Service charge (${rateText(bill.serviceCharge.rateBps)})`} value={formatInr(amounts.serviceChargePaise)}>
-                  <button type="button" onClick={() => props.onServiceCharge(false)} className={linkClass}>
-                    Remove
-                  </button>
+                  {!issued && (
+                    <button type="button" onClick={() => props.onServiceCharge(false)} className={linkClass}>
+                      Remove
+                    </button>
+                  )}
                 </Row>
               ))}
             {bill.chargeTax &&
@@ -265,7 +289,23 @@ export function BillPanel(props: BillPanelProps) {
               {formatInr(amounts.totalPaise)}
             </span>
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          {bill.payments.length > 0 && (
+            <dl aria-label="Payments received" className="mt-3 space-y-1.5 border-t border-line pt-3 text-sm">
+              {bill.payments.map((payment) => (
+                <Row key={payment.id} muted label={`Paid · ${paymentText(payment)}`} value={`- ${formatInr(payment.amountPaise)}`} />
+              ))}
+              <div className="flex items-baseline justify-between pt-1 text-ink">
+                <dt className="font-semibold">Still to pay</dt>
+                <dd className="text-lg font-bold tabular-nums">{formatInr(amounts.duePaise)}</dd>
+              </div>
+            </dl>
+          )}
+          <Button size="lg" className="mt-3 h-12 w-full text-base" onClick={props.onPay}>
+            <Banknote aria-hidden className="size-5" />
+            {amounts.duePaise === 0 ? "Close bill · nothing to pay" : `Take payment · ${formatInr(amounts.duePaise)}`}
+          </Button>
+          {!issued && (
+          <div className="mt-2 grid grid-cols-2 gap-2">
             <Button variant="secondary" onClick={props.onBillDiscount}>
               <Percent aria-hidden className="size-4" />
               {bill.discount ? "Change discount" : "Bill discount"}
@@ -275,6 +315,7 @@ export function BillPanel(props: BillPanelProps) {
               Cancel bill
             </Button>
           </div>
+          )}
         </div>
       )}
     </div>
