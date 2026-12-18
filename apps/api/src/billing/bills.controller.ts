@@ -1,0 +1,283 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Put,
+} from '@nestjs/common';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
+import { CurrentAuth, RequirePermission } from '../auth/auth.decorators.js';
+import type { AuthContext } from '../auth/auth.types.js';
+import { API_ERROR_EXAMPLE, apiErrorSchema } from '../common/api-error.js';
+import { outletIdSchema } from '../outlets/outlets.schemas.js';
+import {
+  type AddLineInput,
+  addLineSchema,
+  type Bill,
+  type BillSummary,
+  type BillingSetup,
+  billingSetupSchema,
+  billIdSchema,
+  billSchema,
+  billSummarySchema,
+  type CancelBillInput,
+  type CreateBillInput,
+  cancelBillSchema,
+  createBillSchema,
+  type DiscountInput,
+  discountSchema,
+  lineIdSchema,
+  type RemoveLineInput,
+  removeLineSchema,
+  type ServiceChargeInput,
+  serviceChargeSchema,
+  type UpdateBillInput,
+  type UpdateLineInput,
+  updateBillSchema,
+  updateLineSchema,
+} from './bills.schemas.js';
+import { BillsService } from './bills.service.js';
+
+const INVALID = {
+  status: 400,
+  description: 'Invalid value, with one entry per field. Nothing is saved.',
+  standardSchema: apiErrorSchema,
+  example: API_ERROR_EXAMPLE,
+};
+const FORBIDDEN = {
+  status: 403,
+  description:
+    'The role may not bill, the person is not assigned to this outlet, or the action needs a manager or owner.',
+  standardSchema: apiErrorSchema,
+};
+const MISSING = {
+  status: 404,
+  description: 'Not in this restaurant.',
+  standardSchema: apiErrorSchema,
+};
+const NOT_EDITABLE = {
+  status: 409,
+  description: 'The bill has been issued or cancelled and cannot be changed.',
+  standardSchema: apiErrorSchema,
+};
+const BILL = { status: 200, standardSchema: billSchema };
+
+@ApiTags('Billing: bills')
+@Controller('outlets/:outletId/bills')
+@RequirePermission('billing.use')
+@ApiResponse(FORBIDDEN)
+@ApiResponse(MISSING)
+export class OutletBillsController {
+  constructor(private readonly bills: BillsService) {}
+
+  @Get()
+  @ApiOperation({
+    summary: 'The open bills of an outlet',
+    description: 'Bills still being made or waiting for payment, oldest first.',
+  })
+  @ApiResponse({ status: 200, standardSchema: z.array(billSummarySchema) })
+  list(
+    @CurrentAuth() auth: AuthContext,
+    @Param('outletId', { schema: outletIdSchema }) outletId: string,
+  ): Promise<BillSummary[]> {
+    return this.bills.listOpen(auth, outletId);
+  }
+
+  @Get('setup')
+  @ApiOperation({
+    summary: 'How this outlet bills',
+    description:
+      'The order types it takes, its service charge, how GST is charged and the discount limit of the person asking.',
+  })
+  @ApiResponse({ status: 200, standardSchema: billingSetupSchema })
+  setup(
+    @CurrentAuth() auth: AuthContext,
+    @Param('outletId', { schema: outletIdSchema }) outletId: string,
+  ): Promise<BillingSetup> {
+    return this.bills.setup(auth, outletId);
+  }
+
+  @Post()
+  @ApiOperation({
+    summary: 'Start a bill',
+    description:
+      'A draft for one order type the outlet offers. Items are added to it next.',
+  })
+  @ApiResponse({ status: 201, standardSchema: billSchema })
+  @ApiResponse(INVALID)
+  create(
+    @CurrentAuth() auth: AuthContext,
+    @Param('outletId', { schema: outletIdSchema }) outletId: string,
+    @Body({ schema: createBillSchema }) body: CreateBillInput,
+  ): Promise<Bill> {
+    return this.bills.create(auth, outletId, body);
+  }
+}
+
+@ApiTags('Billing: bills')
+@Controller('bills/:id')
+@RequirePermission('billing.use')
+@ApiResponse(FORBIDDEN)
+@ApiResponse(MISSING)
+export class BillsController {
+  constructor(private readonly bills: BillsService) {}
+
+  @Get()
+  @ApiOperation({
+    summary: 'One bill, with its items and amounts',
+    description:
+      'All amounts are in paise and are worked out by the server: item discounts, then the bill discount, then the service charge, then GST, then rounding.',
+  })
+  @ApiResponse(BILL)
+  get(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: billIdSchema }) id: string,
+  ): Promise<Bill> {
+    return this.bills.get(auth, id);
+  }
+
+  @Patch()
+  @ApiOperation({
+    summary: 'Change the order type, table or customer of a draft bill',
+    description:
+      'The order type can change only while the bill has no items, because each order type has its own menu and prices.',
+  })
+  @ApiResponse(BILL)
+  @ApiResponse(INVALID)
+  @ApiResponse(NOT_EDITABLE)
+  update(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: billIdSchema }) id: string,
+    @Body({ schema: updateBillSchema }) body: UpdateBillInput,
+  ): Promise<Bill> {
+    return this.bills.update(auth, id, body);
+  }
+
+  @Post('lines')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Add an item to a bill',
+    description:
+      "The item must be on the outlet's menu for the bill's order type and available. Its name, price and GST rate are copied onto the bill. The same item with the same size and add-ons adds to the quantity of the line already there.",
+  })
+  @ApiResponse(BILL)
+  @ApiResponse(INVALID)
+  @ApiResponse({
+    status: 409,
+    description:
+      'The item is sold out or not served now, or the bill cannot be changed.',
+    standardSchema: apiErrorSchema,
+  })
+  addLine(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: billIdSchema }) id: string,
+    @Body({ schema: addLineSchema }) body: AddLineInput,
+  ): Promise<Bill> {
+    return this.bills.addLine(auth, id, body);
+  }
+
+  @Patch('lines/:lineId')
+  @ApiOperation({
+    summary: 'Change the quantity or the discount of an item on a bill',
+    description:
+      'Quantity is a whole number from 1. A discount is a percentage (in hundredths of a percent) or an amount in paise, with a reason; `discount: null` removes it. A cashier may discount up to 10% of the bill in total.',
+  })
+  @ApiResponse(BILL)
+  @ApiResponse(INVALID)
+  @ApiResponse(NOT_EDITABLE)
+  updateLine(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: billIdSchema }) id: string,
+    @Param('lineId', { schema: lineIdSchema }) lineId: string,
+    @Body({ schema: updateLineSchema }) body: UpdateLineInput,
+  ): Promise<Bill> {
+    return this.bills.updateLine(auth, id, lineId, body);
+  }
+
+  @Delete('lines/:lineId')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Take an item off a bill',
+    description:
+      'An item not yet sent to the kitchen is simply removed. One that was sent is kept as a void, needs a reason, and can only be voided by a manager or owner.',
+  })
+  @ApiResponse(BILL)
+  @ApiResponse(INVALID)
+  @ApiResponse(NOT_EDITABLE)
+  removeLine(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: billIdSchema }) id: string,
+    @Param('lineId', { schema: lineIdSchema }) lineId: string,
+    @Body({ schema: removeLineSchema }) body: RemoveLineInput,
+  ): Promise<Bill> {
+    return this.bills.removeLine(auth, id, lineId, body?.reason);
+  }
+
+  @Put('discount')
+  @ApiOperation({
+    summary: 'Set the discount on the whole bill',
+    description:
+      'It is spread over the items in proportion, so the GST of each stays right. It can be used together with item discounts.',
+  })
+  @ApiResponse(BILL)
+  @ApiResponse(INVALID)
+  @ApiResponse(NOT_EDITABLE)
+  setDiscount(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: billIdSchema }) id: string,
+    @Body({ schema: discountSchema }) body: DiscountInput,
+  ): Promise<Bill> {
+    return this.bills.setDiscount(auth, id, body);
+  }
+
+  @Delete('discount')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Remove the discount on the whole bill' })
+  @ApiResponse(BILL)
+  @ApiResponse(NOT_EDITABLE)
+  removeDiscount(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: billIdSchema }) id: string,
+  ): Promise<Bill> {
+    return this.bills.setDiscount(auth, id, null);
+  }
+
+  @Put('service-charge')
+  @ApiOperation({
+    summary: 'Take the service charge off a bill, or put it back',
+    description:
+      'A guest may ask for the service charge to be removed. Removing it needs a reason and is recorded.',
+  })
+  @ApiResponse(BILL)
+  @ApiResponse(INVALID)
+  @ApiResponse(NOT_EDITABLE)
+  setServiceCharge(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: billIdSchema }) id: string,
+    @Body({ schema: serviceChargeSchema }) body: ServiceChargeInput,
+  ): Promise<Bill> {
+    return this.bills.setServiceCharge(auth, id, body.apply, body.reason);
+  }
+
+  @Post('cancel')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Cancel a draft bill',
+    description: 'The bill is kept, marked cancelled, with the reason.',
+  })
+  @ApiResponse(BILL)
+  @ApiResponse(INVALID)
+  @ApiResponse(NOT_EDITABLE)
+  cancel(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: billIdSchema }) id: string,
+    @Body({ schema: cancelBillSchema }) body: CancelBillInput,
+  ): Promise<Bill> {
+    return this.bills.cancelDraft(auth, id, body.reason);
+  }
+}

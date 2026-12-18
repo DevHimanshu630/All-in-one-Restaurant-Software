@@ -1,0 +1,196 @@
+import { api } from "./api";
+import type { Channel, FoodType } from "./menu";
+import { formatInr } from "./money";
+import type { OutletMenuItem } from "./outlet-menu";
+
+export type DiscountType = "percent" | "amount";
+/** `value`: hundredths of a percent for `percent` (1000 is 10%), paise for `amount`. */
+export interface Discount {
+  type: DiscountType;
+  value: number;
+  reason: string | null;
+}
+export interface DiscountInput {
+  type: DiscountType;
+  value: number;
+  reason: string;
+}
+
+export interface BillLine {
+  id: string;
+  itemId: string;
+  variantId: string | null;
+  name: string;
+  variantName: string | null;
+  code: string | null;
+  foodType: FoodType;
+  modifiers: { groupName: string; name: string; pricePaise: number }[];
+  unitPricePaise: number;
+  quantity: number;
+  taxRateBps: number;
+  discount: Discount | null;
+  status: "active" | "void";
+  voidReason: string | null;
+  sentToKitchen: boolean;
+  grossPaise: number;
+  itemDiscountPaise: number;
+  totalPaise: number;
+}
+
+export type BillStatus = "draft" | "finalised" | "partially_paid" | "paid" | "cancelled";
+
+export interface Bill {
+  id: string;
+  outletId: string;
+  status: BillStatus;
+  orderType: Channel;
+  tableLabel: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  customerGstin: string | null;
+  notes: string | null;
+  lines: BillLine[];
+  discount: Discount | null;
+  serviceCharge: { rateBps: number; removed: boolean; removedReason: string | null };
+  pricesIncludeTax: boolean;
+  chargeTax: boolean;
+  amounts: {
+    grossPaise: number;
+    itemDiscountPaise: number;
+    billDiscountPaise: number;
+    serviceChargePaise: number;
+    taxablePaise: number;
+    cgstPaise: number;
+    sgstPaise: number;
+    roundOffPaise: number;
+    totalPaise: number;
+    paidPaise: number;
+    duePaise: number;
+  };
+  taxGroups: { rateBps: number; taxablePaise: number; cgstPaise: number; sgstPaise: number }[];
+  invoiceNumber: string | null;
+  createdAt: string;
+  createdByName: string;
+}
+
+export interface BillSummary {
+  id: string;
+  status: BillStatus;
+  orderType: Channel;
+  tableLabel: string | null;
+  customerName: string | null;
+  invoiceNumber: string | null;
+  itemCount: number;
+  totalPaise: number;
+  duePaise: number;
+  createdAt: string;
+  createdByName: string;
+}
+
+export interface BillingSetup {
+  orderTypes: Channel[];
+  serviceChargeBps: number;
+  serviceChargeOrderTypes: Channel[];
+  pricesIncludeTax: boolean;
+  chargeTax: boolean;
+  /** The most this person may discount a bill by; null for no limit. */
+  discountLimitBps: number | null;
+}
+
+export interface CustomerInput {
+  customerName: string;
+  customerPhone: string;
+  customerGstin: string;
+  notes: string;
+}
+
+export const getBillingSetup = (outletId: string, signal?: AbortSignal) => api<BillingSetup>(`/outlets/${outletId}/bills/setup`, { signal });
+export const listOpenBills = (outletId: string, signal?: AbortSignal) => api<BillSummary[]>(`/outlets/${outletId}/bills`, { signal });
+export const createBill = (outletId: string, input: { orderType: Channel; tableLabel?: string }) =>
+  api<Bill>(`/outlets/${outletId}/bills`, { method: "POST", body: input });
+export const getBill = (id: string, signal?: AbortSignal) => api<Bill>(`/bills/${id}`, { signal });
+export const updateBill = (id: string, input: Partial<CustomerInput & { orderType: Channel; tableLabel: string }>) =>
+  api<Bill>(`/bills/${id}`, { method: "PATCH", body: input });
+export const addBillLine = (id: string, input: { itemId: string; variantId?: string | null; modifiers?: { groupId: string; optionIds: string[] }[]; quantity?: number }) =>
+  api<Bill>(`/bills/${id}/lines`, { method: "POST", body: input });
+export const updateBillLine = (id: string, lineId: string, input: { quantity?: number; discount?: DiscountInput | null; reason?: string }) =>
+  api<Bill>(`/bills/${id}/lines/${lineId}`, { method: "PATCH", body: input });
+export const removeBillLine = (id: string, lineId: string, reason?: string) =>
+  api<Bill>(`/bills/${id}/lines/${lineId}`, { method: "DELETE", body: { reason } });
+export const setBillDiscount = (id: string, discount: DiscountInput | null) =>
+  discount ? api<Bill>(`/bills/${id}/discount`, { method: "PUT", body: discount }) : api<Bill>(`/bills/${id}/discount`, { method: "DELETE" });
+export const setBillServiceCharge = (id: string, apply: boolean, reason?: string) =>
+  api<Bill>(`/bills/${id}/service-charge`, { method: "PUT", body: { apply, reason } });
+export const cancelBill = (id: string, reason: string) => api<Bill>(`/bills/${id}/cancel`, { method: "POST", body: { reason } });
+
+/** "12.5" → 1250 for a percentage, "49.50" → 4950 paise for an amount; undefined when it is not a usable number. */
+export function parseDiscountValue(type: DiscountType, text: string): number | undefined {
+  const clean = text.trim().replace(/^₹/, "").replace(/%$/, "").replaceAll(",", "").trim();
+  if (!/^\d{1,7}(\.\d{1,2})?$/.test(clean)) return undefined;
+  const [whole, fraction = ""] = clean.split(".");
+  const value = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  if (value < 1) return undefined;
+  if (type === "percent" && value > 10000) return undefined;
+  return value;
+}
+
+/** 1000 → "10", 1250 → "12.5": a stored percentage or amount as the text to edit. */
+export function discountValueText(value: number): string {
+  const fraction = value % 100;
+  const whole = Math.floor(value / 100);
+  return fraction === 0 ? String(whole) : `${whole}.${String(fraction).padStart(2, "0").replace(/0$/, "")}`;
+}
+
+/** "10% off" or "₹50 off". */
+export function discountText(discount: Pick<Discount, "type" | "value">): string {
+  return discount.type === "percent" ? `${discountValueText(discount.value)}% off` : `${formatInr(discount.value, { trim: true })} off`;
+}
+
+/** 500 → "5%", 250 → "2.5%". */
+export const rateText = (bps: number) => `${discountValueText(bps)}%`;
+
+const ORDER_WORDS: Record<Channel, string> = { dine_in: "Dine-in", takeaway: "Takeaway", delivery: "Delivery" };
+
+/** What a bill is called in the list of open bills: its table, its customer, or its order type. */
+export function billTitle(bill: Pick<BillSummary, "orderType" | "tableLabel" | "customerName">): string {
+  if (bill.tableLabel) return /^\d+$/.test(bill.tableLabel) ? `Table ${bill.tableLabel}` : bill.tableLabel;
+  return bill.customerName ?? ORDER_WORDS[bill.orderType];
+}
+
+/** The size and add-ons of a line on one row: "Full · Naan, Extra cheese". */
+export function lineChoices(line: Pick<BillLine, "variantName" | "modifiers">): string {
+  return [line.variantName, line.modifiers.map((m) => m.name).join(", ")].filter(Boolean).join(" · ");
+}
+
+/** Units on the bill, voided lines left out. */
+export const unitsOn = (bill: Pick<Bill, "lines">) => bill.lines.reduce((sum, line) => sum + (line.status === "active" ? line.quantity : 0), 0);
+
+/** True when the item must be asked about before it can be added: it has sizes or add-ons. */
+export const needsChoices = (item: Pick<OutletMenuItem, "variants" | "modifierGroups">) => item.variants.length > 0 || (item.modifierGroups ?? []).some((g) => g.options.length > 0);
+
+/** The lowest price an item can be sold at, and whether it can cost more. */
+export function priceLabel(item: Pick<OutletMenuItem, "pricePaise" | "variants">): string {
+  if (item.variants.length === 0) return formatInr(item.pricePaise, { trim: true });
+  const lowest = Math.min(...item.variants.map((v) => v.pricePaise));
+  return `from ${formatInr(lowest, { trim: true })}`;
+}
+
+/** Items matching what was typed: an exact short code first, then names that start with it, then the rest. */
+export function searchItems<T extends Pick<OutletMenuItem, "name" | "code">>(items: T[], text: string): T[] {
+  const query = text.trim().toLowerCase();
+  if (query === "") return items;
+  const rank = (item: T) => {
+    const code = (item.code ?? "").toLowerCase();
+    const name = item.name.toLowerCase();
+    if (code === query) return 0;
+    if (name.startsWith(query)) return 1;
+    if (code.startsWith(query)) return 2;
+    if (name.includes(query)) return 3;
+    return -1;
+  };
+  return items
+    .map((item, index) => ({ item, index, rank: rank(item) }))
+    .filter((entry) => entry.rank >= 0)
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map((entry) => entry.item);
+}

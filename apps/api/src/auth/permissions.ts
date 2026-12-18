@@ -12,6 +12,7 @@ export const PERMISSIONS = [
   'restaurant.manage',
   'business.manage',
   'billing.use',
+  'billing.manage',
   'orders.manage',
   'kitchen.use',
   'menu.manage',

@@ -27,7 +27,7 @@ export interface NavItem {
 /** Sidebar of the restaurant (tenant) area. Add `href` as each module ships. */
 export const TENANT_NAV: NavItem[] = [
   { label: "Dashboard", icon: "dashboard", href: "/dashboard", permission: "dashboard.view" },
-  { label: "POS & Billing", icon: "pos", permission: "billing.use" },
+  { label: "POS & Billing", icon: "pos", href: "/pos", permission: "billing.use" },
   { label: "Orders", icon: "orders", permission: "orders.manage" },
   { label: "Kitchen", icon: "kitchen", permission: "kitchen.use" },
   { label: "Tables", icon: "tables", permission: "orders.manage" },
