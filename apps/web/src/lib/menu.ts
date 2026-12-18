@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { env } from "./env";
 import { formatInr } from "./money";
 import type { Page } from "./staff";
 
@@ -50,6 +51,8 @@ export interface Item {
   /** Hours the item is served, `HH:MM`; both null for all day. */
   availableFrom: string | null;
   availableTo: string | null;
+  /** The item's photo, or null when it has none. */
+  image: ItemImage | null;
   position: number;
   status: RecordStatus;
   archived: boolean;
@@ -59,6 +62,13 @@ export interface Item {
   /** The add-on groups offered with this item, in order. */
   modifierGroupIds: string[];
   createdAt: string;
+}
+
+export interface ItemImage {
+  /** Up to 1200 px on its longer side. */
+  url: string;
+  /** A 320 px square. */
+  thumbUrl: string;
 }
 
 export interface Variant {
@@ -171,6 +181,28 @@ export const listItems = (
 export const getItem = (id: string, signal?: AbortSignal) => api<Item>(`/menu/items/${id}`, { signal });
 export const createItem = (input: ItemInput) => api<Item>("/menu/items", { method: "POST", body: input });
 export const updateItem = (id: string, input: Partial<ItemInput>) => api<Item>(`/menu/items/${id}`, { method: "PATCH", body: input });
+export const uploadItemImage = (id: string, file: File) => {
+  const form = new FormData();
+  form.append("image", file);
+  return api<Item>(`/menu/items/${id}/image`, { method: "PUT", body: form });
+};
+export const removeItemImage = (id: string) => api<Item>(`/menu/items/${id}/image`, { method: "DELETE" });
+
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+/** What is wrong with a chosen photo, or nothing. The server checks again by reading the file. */
+export function imageProblem(file: Pick<File, "type" | "size">): string | undefined {
+  if (!IMAGE_TYPES.includes(file.type)) return "Use a JPG, PNG or WebP photo.";
+  if (file.size > MAX_IMAGE_BYTES) return "This photo is larger than 5 MB. Choose a smaller one.";
+  return undefined;
+}
+
+/** A stored file's full address. Files kept by the API come as a path on the API. */
+export function fileUrl(path: string): string {
+  return /^https?:\/\//.test(path) ? path : `${env.NEXT_PUBLIC_API_URL}${path}`;
+}
+
 export const archiveItem = (id: string) => api<Item>(`/menu/items/${id}/archive`, { method: "POST" });
 export const restoreItem = (id: string) => api<Item>(`/menu/items/${id}/restore`, { method: "POST" });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
+import { ImagePlus, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -20,11 +20,13 @@ import { cn } from "@/lib/cn";
 import {
   type Category,
   createItem,
+  fileUrl,
   FOOD_TYPES,
   type FoodType,
   formatRate,
   getItem,
   groupRule,
+  imageProblem,
   type Item,
   listCategories,
   listModifierGroups,
@@ -34,15 +36,18 @@ import {
   parseRupees,
   priceProblem,
   priceWithTax,
+  removeItemImage,
   rupeesText,
   setItemGroups,
   setItemVariants,
   type TaxRate,
   updateItem,
+  uploadItemImage,
 } from "@/lib/menu";
 import { getRestaurant } from "@/lib/restaurant";
 import { nameProblem } from "@/lib/validation";
 import { FoodMark } from "./food-mark";
+import { ItemPhoto } from "./item-photo";
 
 interface Values {
   name: string;
@@ -147,6 +152,23 @@ function Form() {
   const [saving, setSaving] = useState<"save" | "another">();
   /** The id of an item added on this visit, kept in case a later step of the save fails. */
   const created = useRef<string | undefined>(undefined);
+  /** A photo chosen but not saved yet, or a wish to remove the saved one. */
+  const [photo, setPhoto] = useState<{ file: File; preview: string } | "remove">();
+  const [photoError, setPhotoError] = useState<string>();
+  const fileInput = useRef<HTMLInputElement>(null);
+  // The preview address is made by the browser and must be given back.
+  useEffect(() => () => {
+    if (photo && photo !== "remove") URL.revokeObjectURL(photo.preview);
+  }, [photo]);
+  const choosePhoto = (file: File | undefined) => {
+    if (!file) return;
+    const problem = imageProblem(file);
+    setPhotoError(problem);
+    setAlert(undefined);
+    if (!problem) setPhoto({ file, preview: URL.createObjectURL(file) });
+    // So choosing the same file again after an error still counts as a choice.
+    if (fileInput.current) fileInput.current.value = "";
+  };
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -228,7 +250,9 @@ function Form() {
     );
   }
 
-  const dirty = JSON.stringify(values) !== JSON.stringify(original);
+  const savedPhoto = loadedItem?.image ? fileUrl(loadedItem.image.url) : undefined;
+  const shownPhoto = photo === "remove" ? undefined : (photo?.preview ?? savedPhoto);
+  const dirty = JSON.stringify(values) !== JSON.stringify(original) || photo !== undefined;
   const category = categories.find((c) => c.id === values.categoryId);
   const fallback = taxRates.find((rate) => rate.isDefault);
   const inherited = (category?.taxRateId ? taxRates.find((rate) => rate.id === category.taxRateId) : undefined) ?? fallback;
@@ -316,6 +340,8 @@ function Form() {
         );
       }
       if (values.groupIds.join() !== original.groupIds.join()) await setItemGroups(saved.id, values.groupIds);
+      if (photo === "remove") await removeItemImage(saved.id);
+      else if (photo) await uploadItemImage(saved.id, photo.file);
       if (then === "another") {
         // Same category, food type and tax: what the next item most often shares.
         const next = { ...EMPTY, categoryId: values.categoryId, foodType: values.foodType, taxRateId: values.taxRateId, hsnCode: values.hsnCode, served: values.served, from: values.from, to: values.to, soldAt: values.soldAt, outletIds: values.outletIds };
@@ -324,6 +350,8 @@ function Form() {
         setValues(next);
         setErrors({});
         setAlert(undefined);
+        setPhoto(undefined);
+        setPhotoError(undefined);
         setSaving(undefined);
         window.scrollTo({ top: 0 });
         (document.querySelector('input[name="name"]') as HTMLInputElement | null)?.focus();
@@ -339,6 +367,7 @@ function Form() {
         if (match) rows[Number(match[1])] = { ...rows[Number(match[1])], [match[2] === "name" ? "name" : "price"]: text };
       }
       setErrors({ ...(fields as Errors), rows: Object.keys(rows).length > 0 ? rows : undefined });
+      setPhotoError(fields.image);
       setAlert({ message: message ?? "Some fields need your attention. They are marked below.", requestId });
       setSaving(undefined);
     }
@@ -386,6 +415,36 @@ function Form() {
             onChange={(e) => set("code", e.target.value.toUpperCase())}
           />
           <TextField label="Description" optional autoComplete="off" maxLength={300} className="sm:col-span-2" hint="One line about the dish, for the menu." {...field("description")} />
+        </FormSection>
+
+        <FormSection title="Photo" description="Shown next to the item when billing and on the menu. A clear photo of the dish, at least 200 pixels wide and tall. JPG, PNG or WebP, up to 5 MB.">
+          <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
+            <ItemPhoto src={shownPhoto} alt={shownPhoto ? `Photo of ${values.name || "the item"}` : ""} className="size-28" />
+            <div className="min-w-0">
+              <input ref={fileInput} type="file" name="image" accept="image/jpeg,image/png,image/webp" className="sr-only" aria-label="Photo file" onChange={(e) => choosePhoto(e.target.files?.[0])} />
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" onClick={() => fileInput.current?.click()}>
+                  <ImagePlus aria-hidden className="size-4" />
+                  {shownPhoto ? "Replace photo" : "Choose photo"}
+                </Button>
+                {shownPhoto && (
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      // Removing a photo that was only just chosen goes back to the saved one being removed, or to none.
+                      setPhoto(savedPhoto ? "remove" : undefined);
+                      setPhotoError(undefined);
+                    }}
+                  >
+                    Remove photo
+                  </Button>
+                )}
+              </div>
+              <p className={cn("mt-2 text-sm", photoError ? "text-danger" : "text-muted")} role={photoError ? "alert" : undefined}>
+                {photoError ?? (photo === "remove" ? "The photo will be removed when you save." : photo ? `${photo.file.name} will be uploaded when you save.` : shownPhoto ? "" : "No photo yet. The item shows a placeholder.")}
+              </p>
+            </div>
+          </div>
         </FormSection>
 
         <FormSection title="Food type" description="Shown as the green or brown mark next to the item, as on every menu in India.">

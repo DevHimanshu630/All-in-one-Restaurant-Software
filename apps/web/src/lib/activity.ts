@@ -233,6 +233,12 @@ export function describeActivity(
       return { title: `Marked ${String(d.name ?? "an item")} sold out at ${String(d.outletName ?? "an outlet")}`, detail: d.until ? "For today" : "Until switched back", tone: "warning" };
     case "menu.item_available":
       return { title: `Marked ${String(d.name ?? "an item")} back in stock at ${String(d.outletName ?? "an outlet")}`, tone: "success" };
+    case "menu.item_image_added":
+      return { title: `Added a photo to menu item ${String(d.name ?? "")}`.trim(), tone: "neutral" };
+    case "menu.item_image_replaced":
+      return { title: `Replaced the photo of menu item ${String(d.name ?? "")}`.trim(), tone: "neutral" };
+    case "menu.item_image_removed":
+      return { title: `Removed the photo of menu item ${String(d.name ?? "")}`.trim(), tone: "neutral" };
     case "menu.tax_rate_created":
       return { title: `Added GST rate ${String(d.name ?? "")}`.trim(), tone: "success" };
     case "menu.tax_rate_updated":
