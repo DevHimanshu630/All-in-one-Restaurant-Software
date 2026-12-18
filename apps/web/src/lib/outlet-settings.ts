@@ -14,6 +14,8 @@ export interface SharedSettings {
   serviceChargePercent: number;
   /** The order types the service charge is added to. */
   serviceChargeOrderTypes: OrderType[];
+  /** Open the print window for the receipt as soon as a bill is paid. */
+  printAfterPayment: boolean;
 }
 export interface OutletSettings extends SharedSettings {
   billPrefix: string;

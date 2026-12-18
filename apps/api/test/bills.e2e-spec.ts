@@ -266,6 +266,8 @@ describe('Billing: bills being made (e2e)', () => {
         chargeTax: true,
         discountLimitBps: 1000,
         paymentMethods: ['cash', 'card', 'upi'],
+        receiptPaper: '80mm',
+        printAfterPayment: false,
       });
       expect((await get(path, manager)).body.discountLimitBps).toBeNull();
       await get(path, elsewhere).expect(403);

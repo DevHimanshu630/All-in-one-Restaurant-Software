@@ -376,6 +376,7 @@ describe('Outlet settings and opening hours (e2e)', () => {
         rounding: 'nearest_rupee',
         serviceChargePercent: 0,
         serviceChargeOrderTypes: ['dine_in'],
+        printAfterPayment: false,
         billPrefix: 'AND',
       });
     });

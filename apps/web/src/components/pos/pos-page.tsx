@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FoodMark } from "@/components/menu/food-mark";
 import { RequirePermission } from "@/components/session/require-permission";
 import { useSession } from "@/components/session/session-provider";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { ApiError } from "@/lib/api-client";
 import {
@@ -22,6 +24,7 @@ import {
   getBillingSetup,
   listOpenBills,
   payBill,
+  recordPrint,
   type PaymentInput,
   needsChoices,
   priceLabel,
@@ -39,6 +42,7 @@ import { formatInr } from "@/lib/money";
 import { CHANNEL_LABELS, getOutletMenu, type OutletMenu, type OutletMenuItem } from "@/lib/outlet-menu";
 import { CustomerDialog, DiscountDialog, ReasonDialog } from "./bill-dialogs";
 import { BillPanel } from "./bill-panel";
+import { usePrint } from "./bill-print";
 import { type Chosen, ItemChooser } from "./item-chooser";
 import { PaymentDialog } from "./payment-dialog";
 
@@ -54,6 +58,7 @@ type Asking =
   | { kind: "reduce"; line: BillLine; quantity: number }
   | { kind: "service" }
   | { kind: "customer" }
+  | { kind: "print" }
   | { kind: "pay"; title: string; duePaise: number; paidPaise: number }
   | { kind: "cancel" };
 
@@ -125,6 +130,7 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
   const [pending, setPending] = useState(0);
   const [showBill, setShowBill] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const { print, host: printHost } = usePrint();
   /** The bill as the last finished change left it; changes run one after another against it. */
   const current = useRef<Bill | undefined>(undefined);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
@@ -280,6 +286,16 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
         return paid;
       }, true).then((error) => error && reject(error as Error));
     });
+
+  /** Sends an issued bill to the printer. Every print after the first is marked a duplicate. */
+  async function printBill(target: Bill) {
+    try {
+      const result = await recordPrint(target.id);
+      print({ kind: "bill", bill: result.bill, paper: setup?.receiptPaper ?? "80mm", duplicate: result.duplicate });
+    } catch (error) {
+      setNotice(`The bill could not be printed. ${errorText(error)} The bill itself is not affected: try again.`);
+    }
+  }
 
   function pick(item: OutletMenuItem) {
     if (!item.available) return;
@@ -497,6 +513,12 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
             if (bill.amounts.duePaise === 0) void run((now) => (now ? finaliseBill(now.id) : Promise.resolve(now)));
             else setAsking({ kind: "pay", title: billTitle(bill), duePaise: bill.amounts.duePaise, paidPaise: bill.amounts.paidPaise });
           }}
+          onPrint={() => {
+            if (!bill) return;
+            // Printing a bill issues it, which fixes its items: ask first.
+            if (bill.status === "draft") setAsking({ kind: "print" });
+            else void printBill(bill);
+          }}
           onBack={() => setShowBill(false)}
         />
       </aside>
@@ -598,6 +620,8 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
           methods={setup.paymentMethods}
           outletId={outletId}
           pay={pay}
+          onPrint={(paid) => void printBill(paid)}
+          autoPrint={setup.printAfterPayment}
           onClose={() => setAsking(undefined)}
           onDone={() => {
             setAsking(undefined);
@@ -607,6 +631,36 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
           }}
         />
       )}
+      {asking?.kind === "print" && bill && (
+        <Dialog
+          open
+          onClose={() => setAsking(undefined)}
+          title="Print this bill?"
+          description="Printing gives the bill its number. After that its items, quantities and discounts cannot be changed; only payment, or a cancellation by a manager."
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setAsking(undefined)}>
+                Not yet
+              </Button>
+              <Button
+                onClick={() => {
+                  setAsking(undefined);
+                  void run(async (now) => {
+                    if (!now) return now;
+                    const issued = await finaliseBill(now.id);
+                    // A bill that came to nothing is closed by issuing it; it is still printed.
+                    void printBill(issued);
+                    return issued;
+                  });
+                }}
+              >
+                Issue and print
+              </Button>
+            </>
+          }
+        />
+      )}
+      {printHost}
       {asking?.kind === "customer" && (
         <CustomerDialog
           bill={bill ?? { customerName: null, customerPhone: null, customerGstin: null, notes: null }}

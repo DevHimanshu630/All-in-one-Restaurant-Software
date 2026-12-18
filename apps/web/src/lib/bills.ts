@@ -23,6 +23,7 @@ export interface BillLine {
   name: string;
   variantName: string | null;
   code: string | null;
+  hsnCode: string | null;
   foodType: FoodType;
   modifiers: { groupName: string; name: string; pricePaise: number }[];
   unitPricePaise: number;
@@ -192,6 +193,9 @@ export interface BillingSetup {
   /** The most this person may discount a bill by; null for no limit. */
   discountLimitBps: number | null;
   paymentMethods: PaymentMethod[];
+  /** The paper of the outlet's default receipt printer; 80 mm when none is set up. */
+  receiptPaper: "58mm" | "80mm" | "a4";
+  printAfterPayment: boolean;
 }
 
 export interface CustomerInput {
@@ -223,6 +227,8 @@ export const cancelBill = (id: string, reason: string) => api<Bill>(`/bills/${id
 export const finaliseBill = (id: string) => api<Bill>(`/bills/${id}/finalise`, { method: "POST" });
 export const payBill = (id: string, input: PaymentInput) => api<Bill>(`/bills/${id}/payments`, { method: "POST", body: input });
 
+/** Tells the server a bill is being printed. Every print after the first comes back as a duplicate. */
+export const recordPrint = (id: string) => api<{ duplicate: boolean; copy: number; bill: Bill }>(`/bills/${id}/prints`, { method: "POST" });
 export const refundBill = (id: string, input: RefundInput) => api<Bill>(`/bills/${id}/refunds`, { method: "POST", body: input });
 export const listBillHistory = (outletId: string, filters: HistoryFilters, signal?: AbortSignal) =>
   api<Page<BillHistoryRow>>(`/outlets/${outletId}/bills/history`, { signal, query: { ...filters, q: filters.q || undefined } });
@@ -248,6 +254,12 @@ const IST_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
 export function istDate(offsetDays = 0, now = new Date()): string {
   return IST_DAY.format(new Date(now.getTime() + offsetDays * 86_400_000));
 }
+
+export const DOCUMENT_TITLES = { tax_invoice: "Tax invoice", bill_of_supply: "Bill of supply", bill: "Bill" } as const;
+
+const BILL_TIME = new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
+/** "18 Dec 2026, 10:42 am": the date and time printed on a bill. */
+export const billTime = (iso: string) => BILL_TIME.format(new Date(iso)).replace("AM", "am").replace("PM", "pm");
 
 const EVENT_WORDS: Record<BillEvent["type"], string> = { created: "Bill started", issued: "Bill issued", payment: "Payment received", refund: "Refund given", printed: "Printed", cancelled: "Cancelled" };
 /** "Payment received", "Bill issued"...: what a timeline entry is called. */

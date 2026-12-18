@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Banknote, Minus, Percent, Plus, ReceiptText, Trash2, UserRound, X } from "lucide-react";
+import { ArrowLeft, Banknote, Minus, Percent, Plus, Printer, ReceiptText, Trash2, UserRound, X } from "lucide-react";
 import { useState } from "react";
 import { FoodMark } from "@/components/menu/food-mark";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,8 @@ export interface BillPanelProps {
   onCustomer: () => void;
   onCancel: () => void;
   onPay: () => void;
+  /** Prints the bill for the guest to check. A draft is issued first. */
+  onPrint: () => void;
   /** Phones show the bill over the menu; this goes back to the menu. */
   onBack: () => void;
 }
@@ -303,6 +305,10 @@ export function BillPanel(props: BillPanelProps) {
           <Button size="lg" className="mt-3 h-12 w-full text-base" onClick={props.onPay}>
             <Banknote aria-hidden className="size-5" />
             {amounts.duePaise === 0 ? "Close bill · nothing to pay" : `Take payment · ${formatInr(amounts.duePaise)}`}
+          </Button>
+          <Button variant="secondary" className="mt-2 w-full" onClick={props.onPrint}>
+            <Printer aria-hidden className="size-4" />
+            Print bill
           </Button>
           {!issued && (
           <div className="mt-2 grid grid-cols-2 gap-2">

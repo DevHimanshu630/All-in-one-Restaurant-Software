@@ -76,6 +76,7 @@ const FIELD_LABELS: Record<string, string> = {
   rounding: "rounding",
   serviceChargePercent: "service charge",
   serviceChargeOrderTypes: "order types with a service charge",
+  printAfterPayment: "printing after payment",
   code: "code",
   phone: "phone",
   email: "email",
@@ -270,6 +271,18 @@ export function describeActivity(
       return { title: `Reduced ${String(d.item ?? "an item")} sent to the kitchen from ${String(d.from ?? "")} to ${String(d.to ?? "")}${atOutlet(d)}`, detail: reasonOf(d), tone: "danger" };
     case "bill.cancelled":
       return { title: `Cancelled ${typeof d.invoiceNumber === "string" && d.invoiceNumber ? `bill ${d.invoiceNumber}` : "a bill"}${typeof d.totalPaise === "number" && d.totalPaise > 0 ? ` of ${formatInr(d.totalPaise)}` : ""}${atOutlet(d)}`, detail: reasonOf(d), tone: "danger" };
+    case "bill.printed":
+      return { title: `Printed bill ${String(d.invoiceNumber ?? "")}${atOutlet(d)}`, tone: "neutral" };
+    case "bill.reprinted":
+      return { title: `Printed a duplicate of bill ${String(d.invoiceNumber ?? "")}${atOutlet(d)}`, detail: `Copy ${Number(d.copy) || 2}`, tone: "warning" };
+    case "printer.added":
+      return { title: `Added printer ${String(d.name ?? "")}${atOutlet(d)}`, tone: "success" };
+    case "printer.updated":
+      return { title: `Changed printer ${String(d.name ?? "")}${atOutlet(d)}`, tone: "neutral" };
+    case "printer.deactivated":
+      return { title: `Switched off printer ${String(d.name ?? "")}${atOutlet(d)}`, tone: "warning" };
+    case "printer.reactivated":
+      return { title: `Switched on printer ${String(d.name ?? "")}${atOutlet(d)}`, tone: "success" };
     case "bill.refunded":
       return {
         title: `Refunded ${formatInr(Number(d.amountPaise) || 0)} by ${d.method === "upi" ? "UPI" : String(d.method ?? "")} on bill ${String(d.invoiceNumber ?? "")}${atOutlet(d)}`,

@@ -1,6 +1,6 @@
 "use client";
 
-import { Banknote, CircleCheck, CreditCard, Smartphone } from "lucide-react";
+import { Banknote, CircleCheck, CreditCard, Printer, Smartphone } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -66,6 +66,8 @@ export function PaymentDialog({
   onClose,
   onDone,
   pay,
+  onPrint,
+  autoPrint,
 }: {
   /** What the bill is called: its table, customer or order type. */
   title: string;
@@ -77,6 +79,10 @@ export function PaymentDialog({
   /** Called when the person leaves a bill that is fully paid. */
   onDone: () => void;
   pay: (input: PaymentInput) => Promise<Bill>;
+  /** Prints the receipt of a paid bill. */
+  onPrint: (bill: Bill) => void;
+  /** Print the receipt as soon as the bill is paid, without being asked. */
+  autoPrint: boolean;
 }) {
   const offered = ORDER.filter((m) => methods.includes(m));
   const [method, setMethod] = useState<PaymentMethod>(offered[0] ?? "cash");
@@ -140,6 +146,7 @@ export function PaymentDialog({
       });
       key.current = undefined;
       setBill(result);
+      if (result.status === "paid" && autoPrint) onPrint(result);
       setAmount("");
       setReference("");
       setLast4("");
@@ -183,9 +190,15 @@ export function PaymentDialog({
               </li>
             ))}
           </ul>
-          <Button size="lg" className="mt-5 w-full" autoFocus onClick={onDone}>
-            New bill
-          </Button>
+          <div className="mt-5 grid w-full grid-cols-2 gap-2">
+            <Button size="lg" variant="secondary" onClick={() => onPrint(bill)}>
+              <Printer aria-hidden className="size-4" />
+              Print receipt
+            </Button>
+            <Button size="lg" autoFocus onClick={onDone}>
+              New bill
+            </Button>
+          </div>
         </div>
       </Dialog>
     );
