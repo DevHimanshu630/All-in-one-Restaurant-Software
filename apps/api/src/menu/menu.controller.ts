@@ -7,13 +7,27 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { z } from 'zod';
 import { CurrentAuth, RequirePermission } from '../auth/auth.decorators.js';
 import type { AuthContext } from '../auth/auth.types.js';
-import { API_ERROR_EXAMPLE, apiErrorSchema } from '../common/api-error.js';
+import {
+  API_ERROR_EXAMPLE,
+  ApiException,
+  apiErrorSchema,
+} from '../common/api-error.js';
 import type { Paginated } from '../common/pagination.js';
 import {
   CATEGORY_EXAMPLE,
@@ -46,6 +60,7 @@ import {
   updateItemSchema,
   updateTaxRateSchema,
 } from './menu.schemas.js';
+import { MAX_IMAGE_BYTES } from './item-image.js';
 import { MenuService } from './menu.service.js';
 
 const INVALID = {
@@ -380,5 +395,70 @@ export class ItemsController {
     @Param('id', { schema: menuIdSchema }) id: string,
   ): Promise<Item> {
     return this.menu.restoreItem(auth, id);
+  }
+
+  @Put(':id/image')
+  @RequirePermission('menu.manage')
+  // Up to twice the allowed size is read, so a photo that is a little too big
+  // is refused in words; anything beyond that is cut off early with a 413.
+  @UseInterceptors(
+    FileInterceptor('image', {
+      limits: { fileSize: MAX_IMAGE_BYTES * 2, files: 1 },
+    }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['image'],
+      properties: { image: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiOperation({
+    summary: "Set or replace an item's photo",
+    description:
+      'Send the file as form field `image`: a JPG, PNG or WebP photo of at most 5 MB and at least 200 pixels wide and tall. The file is checked by reading it, not by its name. Two sizes are kept: up to 1200 px, and a 320 px square.',
+  })
+  @ApiResponse({
+    status: 200,
+    standardSchema: itemSchema,
+    example: ITEM_EXAMPLE,
+  })
+  @ApiResponse(INVALID)
+  @ApiResponse(MISSING)
+  setImage(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: menuIdSchema }) id: string,
+    @UploadedFile() file?: { buffer: Buffer },
+  ): Promise<Item> {
+    if (!file) {
+      throw new ApiException(
+        400,
+        'VALIDATION_FAILED',
+        'Request validation failed',
+        [{ field: 'image', message: 'Choose a photo to upload.' }],
+      );
+    }
+    return this.menu.setItemImage(auth, id, file.buffer);
+  }
+
+  @Delete(':id/image')
+  @HttpCode(200)
+  @RequirePermission('menu.manage')
+  @ApiOperation({
+    summary: "Remove an item's photo",
+    description: 'The item then shows the placeholder.',
+  })
+  @ApiResponse({
+    status: 200,
+    standardSchema: itemSchema,
+    example: ITEM_EXAMPLE,
+  })
+  @ApiResponse(MISSING)
+  removeImage(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: menuIdSchema }) id: string,
+  ): Promise<Item> {
+    return this.menu.removeItemImage(auth, id);
   }
 }

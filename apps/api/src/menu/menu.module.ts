@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { OutletsModule } from '../outlets/outlets.module.js';
+import { FilesModule } from '../storage/files.module.js';
 import {
   ItemExtrasController,
   ModifierGroupsController,
@@ -15,7 +16,7 @@ import { OutletMenuController } from './outlet-menu.controller.js';
 import { OutletMenuService } from './outlet-menu.service.js';
 
 @Module({
-  imports: [OutletsModule],
+  imports: [OutletsModule, FilesModule],
   controllers: [
     TaxRatesController,
     CategoriesController,

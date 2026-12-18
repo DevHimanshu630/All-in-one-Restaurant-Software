@@ -24,3 +24,6 @@ coverage/
 
 # throwaway build used to run a second copy of the API for checks
 dist-verify/
+
+# uploaded files kept on this machine (STORAGE_DRIVER=local)
+storage/

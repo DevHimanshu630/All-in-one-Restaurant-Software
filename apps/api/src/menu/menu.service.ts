@@ -16,6 +16,8 @@ import type {
   TaxRatesTable,
 } from '../database/types.js';
 import { RequestContext } from '../logging/request-context.js';
+import { FilesService } from '../storage/files.service.js';
+import { imageFileKeys, newImageKey, prepareItemImage } from './item-image.js';
 import type {
   AppliedTax,
   Category,
@@ -95,7 +97,10 @@ export async function maySharedMenu(
  */
 @Injectable()
 export class MenuService {
-  constructor(private readonly tenantDb: TenantDbService) {}
+  constructor(
+    private readonly tenantDb: TenantDbService,
+    private readonly files: FilesService,
+  ) {}
 
   // --- GST rates -------------------------------------------------------------
 
@@ -625,6 +630,86 @@ export class MenuService {
     }
   }
 
+  /**
+   * Sets or replaces an item's photo. The new files are stored first and the
+   * old ones removed only after the item points at the new ones, so a failure
+   * part-way never leaves the item without its photo.
+   */
+  async setItemImage(
+    actor: AuthContext,
+    id: string,
+    bytes: Buffer,
+  ): Promise<Item> {
+    await this.tenantDb.run(async (trx) => {
+      await this.assertSharedMenu(trx, actor);
+      await this.item(trx, id);
+    });
+    const { large, small } = await prepareItemImage(bytes);
+    const imageKey = newImageKey(actor.tenantId, id);
+    const keys = imageFileKeys(imageKey);
+    await this.files.put(keys.large, large, 'image/webp');
+    await this.files.put(keys.small, small, 'image/webp');
+
+    let previous: string | null = null;
+    try {
+      const item = await this.tenantDb.run(async (trx) => {
+        const before = await this.item(trx, id, true);
+        previous = before.image_key;
+        const after = await trx
+          .updateTable('menu_items')
+          .set({ image_key: imageKey })
+          .where('id', '=', id)
+          .returningAll()
+          .executeTakeFirstOrThrow();
+        await this.audit(
+          trx,
+          actor,
+          before.image_key
+            ? 'menu.item_image_replaced'
+            : 'menu.item_image_added',
+          { itemId: id, name: after.name },
+        );
+        return (await this.toItems(trx, [after]))[0];
+      });
+      await this.removeImageFiles(previous);
+      return item;
+    } catch (error) {
+      // The item was not updated, so the files just stored belong to nothing.
+      await this.removeImageFiles(imageKey);
+      throw error;
+    }
+  }
+
+  async removeItemImage(actor: AuthContext, id: string): Promise<Item> {
+    let previous: string | null = null;
+    const item = await this.tenantDb.run(async (trx) => {
+      await this.assertSharedMenu(trx, actor);
+      const before = await this.item(trx, id, true);
+      previous = before.image_key;
+      if (!before.image_key) return (await this.toItems(trx, [before]))[0];
+      const after = await trx
+        .updateTable('menu_items')
+        .set({ image_key: null })
+        .where('id', '=', id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      await this.audit(trx, actor, 'menu.item_image_removed', {
+        itemId: id,
+        name: after.name,
+      });
+      return (await this.toItems(trx, [after]))[0];
+    });
+    await this.removeImageFiles(previous);
+    return item;
+  }
+
+  /** Removes a photo's files. Failing to tidy up must not fail the request. */
+  private async removeImageFiles(imageKey: string | null): Promise<void> {
+    if (!imageKey) return;
+    const keys = imageFileKeys(imageKey);
+    await this.files.remove([keys.large, keys.small]).catch(() => undefined);
+  }
+
   async archiveItem(actor: AuthContext, id: string): Promise<Item> {
     return this.setItemArchived(actor, id, true);
   }
@@ -867,6 +952,12 @@ export class MenuService {
         hsnCode: row.hsn_code,
         availableFrom: row.available_from,
         availableTo: row.available_to,
+        image: row.image_key
+          ? {
+              url: this.files.url(imageFileKeys(row.image_key).large),
+              thumbUrl: this.files.url(imageFileKeys(row.image_key).small),
+            }
+          : null,
         position: row.position,
         status: row.status,
         archived,

@@ -34,6 +34,31 @@ const envSchema = z.object({
   DATABASE_PLATFORM_URL: postgresUrl,
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  // Uploaded files (menu photos). "local" keeps them in a folder on this
+  // machine; "s3" in Amazon S3 or any S3-compatible store.
+  STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+  STORAGE_LOCAL_DIR: z.string().min(1).default('storage'),
+  // The public address of the files (a bucket or CDN). Empty: the API serves them.
+  STORAGE_PUBLIC_URL: z
+    .union([z.literal(''), z.url({ protocol: /^https?$/ })])
+    .optional()
+    .transform((value) => value?.replace(/\/+$/, '') || undefined),
+  STORAGE_S3_BUCKET: z
+    .string()
+    .optional()
+    .transform((v) => v || undefined),
+  STORAGE_S3_REGION: z
+    .string()
+    .optional()
+    .transform((v) => v || undefined),
+  STORAGE_S3_ENDPOINT: z
+    .union([z.literal(''), z.url({ protocol: /^https?$/ })])
+    .optional()
+    .transform((value) => value || undefined),
+  STORAGE_S3_FORCE_PATH_STYLE: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   // Web addresses allowed to call the API from a browser, separated by commas.
   CORS_ORIGINS: z
     .string()
@@ -58,7 +83,15 @@ export class InvalidEnvError extends Error {}
  * missing or invalid variable, so the app refuses to start half-configured.
  */
 export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
-  const result = envSchema.safeParse(source);
+  const result = envSchema
+    .refine(
+      (env) => env.STORAGE_DRIVER !== 's3' || Boolean(env.STORAGE_S3_BUCKET),
+      {
+        path: ['STORAGE_S3_BUCKET'],
+        error: 'Required when STORAGE_DRIVER is s3.',
+      },
+    )
+    .safeParse(source);
   if (!result.success) {
     const lines = result.error.issues.map(
       (issue) => `  - ${issue.path.join('.')}: ${issue.message}`,

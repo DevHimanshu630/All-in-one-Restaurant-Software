@@ -463,6 +463,7 @@ export class OutletMenuService {
                   code: item.code,
                   description: item.description,
                   foodType: item.foodType,
+                  image: item.image,
                   pricePaise: price(item.id, null, item.pricePaise),
                   tax: item.tax,
                   hsnCode: item.hsnCode,
