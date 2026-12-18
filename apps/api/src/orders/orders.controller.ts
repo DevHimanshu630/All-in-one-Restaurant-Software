@@ -39,6 +39,7 @@ import {
   orderSummarySchema,
   prioritySchema,
   type RemoveItemInput,
+  transferSchema,
   removeItemSchema,
   type UpdateItemInput,
   type UpdateOrderInput,
@@ -102,6 +103,26 @@ export class OutletOrdersController {
     @Param('outletId', { schema: outletIdSchema }) outletId: string,
   ): Promise<OrderSummary[]> {
     return this.orders.listLive(auth, outletId);
+  }
+
+  @Get('setup')
+  @ApiOperation({
+    summary: 'How this outlet takes orders',
+    description:
+      'The order types it offers, and the people who can be the waiter of an order: everyone active who takes orders here.',
+  })
+  @ApiResponse({
+    status: 200,
+    standardSchema: z.object({
+      orderTypes: z.array(z.enum(['dine_in', 'takeaway', 'delivery'])),
+      waiters: z.array(z.object({ id: z.uuid(), name: z.string() })),
+    }),
+  })
+  setup(
+    @CurrentAuth() auth: AuthContext,
+    @Param('outletId', { schema: outletIdSchema }) outletId: string,
+  ) {
+    return this.orders.setup(auth, outletId);
   }
 
   @Post()
@@ -267,6 +288,28 @@ export class OrdersController {
     @Body({ schema: prioritySchema }) body: z.infer<typeof prioritySchema>,
   ): Promise<Order> {
     return this.orders.setPriority(auth, id, body.priority);
+  }
+
+  @Post('transfer')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Move a dine-in order to another table',
+    description:
+      'The new table must be free. The old table becomes free. Items, tickets and status do not change. A table that already has an order is refused: merge the two orders instead.',
+  })
+  @ApiResponse(ORDER)
+  @ApiResponse(INVALID)
+  @ApiResponse({
+    status: 409,
+    description: 'The table has an order being served (`TABLE_OCCUPIED`).',
+    standardSchema: apiErrorSchema,
+  })
+  transfer(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: orderIdSchema }) id: string,
+    @Body({ schema: transferSchema }) body: z.infer<typeof transferSchema>,
+  ): Promise<Order> {
+    return this.orders.transfer(auth, id, body.tableId);
   }
 
   @Post('bill')

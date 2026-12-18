@@ -633,6 +633,103 @@ export class OrdersService {
   }
 
   /**
+   * Moves a dine-in order to a free table. A table that already has guests is
+   * refused: two parties at one table are merged, not stacked.
+   */
+  async transfer(
+    actor: AuthContext,
+    orderId: string,
+    tableId: string,
+  ): Promise<Order> {
+    return this.change(actor, orderId, async (trx, order) => {
+      if (order.order_type !== 'dine_in') {
+        throw fieldError('tableId', 'Only a dine-in order has a table.');
+      }
+      if (order.table_id === tableId) return;
+      const table = await trx
+        .selectFrom('dining_tables')
+        .select(['id', 'name', 'status'])
+        .where('id', '=', tableId)
+        .where('outlet_id', '=', order.outlet_id)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!table)
+        throw fieldError('tableId', 'This table is not at this outlet.');
+      if (table.status !== 'active') {
+        throw fieldError('tableId', `${table.name} is not in use.`);
+      }
+      const there = await trx
+        .selectFrom('orders')
+        .select('seq')
+        .where('table_id', '=', tableId)
+        .where('status', 'in', LIVE_STATUSES)
+        .limit(1)
+        .executeTakeFirst();
+      if (there) {
+        throw new ApiException(
+          409,
+          'TABLE_OCCUPIED',
+          `${table.name} has order #${there.seq}. Choose a free table, or merge the two orders.`,
+        );
+      }
+      await trx
+        .updateTable('orders')
+        .set({ table_id: table.id, table_name: table.name })
+        .where('id', '=', orderId)
+        .execute();
+      if (order.bill_id) {
+        // A bill not yet issued shows the new table too.
+        await trx
+          .updateTable('bills')
+          .set({ table_label: table.name })
+          .where('id', '=', order.bill_id)
+          .where('status', '=', 'draft')
+          .execute();
+      }
+      await this.event(trx, actor, orderId, 'table_transferred', {
+        from: order.table_name,
+        to: table.name,
+      });
+    });
+  }
+
+  /** What the order screens need to know about an outlet before an order exists. */
+  async setup(actor: AuthContext, outletId: string) {
+    const waiters = await this.waiters(actor, outletId);
+    const config = await this.bills.config(outletId);
+    return { orderTypes: config.orderTypes, waiters };
+  }
+
+  /** The people who can be put on an order as its waiter: everyone active who works at the outlet. */
+  async waiters(
+    actor: AuthContext,
+    outletId: string,
+  ): Promise<{ id: string; name: string }[]> {
+    await this.outletAccess.assert(actor, outletId);
+    return this.tenantDb.run((trx) =>
+      trx
+        .selectFrom('users')
+        .select(['users.id', 'users.name'])
+        .where('users.status', '=', 'active')
+        .where('users.role', 'in', ['owner', 'manager', 'cashier', 'waiter'])
+        .where((eb) =>
+          eb.or([
+            eb('users.role', '=', 'owner'),
+            eb.exists(
+              eb
+                .selectFrom('user_outlets')
+                .select('user_outlets.user_id')
+                .whereRef('user_outlets.user_id', '=', 'users.id')
+                .where('user_outlets.outlet_id', '=', outletId),
+            ),
+          ]),
+        )
+        .orderBy('users.name')
+        .execute(),
+    );
+  }
+
+  /**
    * Makes the bill of an order, for a person who may bill. Everything on the
    * order must have gone to the kitchen first, so nothing is charged that was
    * never made. Asking again returns the same bill.

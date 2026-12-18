@@ -949,6 +949,75 @@ describe('Orders (e2e)', () => {
       expect(tables.find((t: any) => t.id === t9.id).orders).toHaveLength(1);
     });
 
+    it('transfers an order only to a free table, and lists who can wait on it', async () => {
+      const a1 = (
+        await send('post', `/outlets/${owner.mainId}/tables`, manager, {
+          name: 'T-A',
+        })
+      ).body;
+      const b1 = (
+        await send('post', `/outlets/${owner.mainId}/tables`, manager, {
+          name: 'T-B',
+        })
+      ).body;
+      const c1 = (
+        await send('post', `/outlets/${owner.mainId}/tables`, manager, {
+          name: 'T-C',
+        })
+      ).body;
+      const first = await order({ tableId: a1.id, items: [{ itemId: tea }] });
+      const second = await order({ tableId: b1.id });
+      await sendToKitchen(first.id);
+      const busy = await send('post', `/orders/${first.id}/transfer`, waiter, {
+        tableId: b1.id,
+      });
+      expect(busy.status).toBe(409);
+      expect(busy.body.error).toMatchObject({
+        code: 'TABLE_OCCUPIED',
+        message: `T-B has order #${second.number}. Choose a free table, or merge the two orders.`,
+      });
+      const res = await send('post', `/orders/${first.id}/transfer`, waiter, {
+        tableId: c1.id,
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.table).toEqual({ id: c1.id, name: 'T-C' });
+      // Only the table changed.
+      expect(res.body.status).toBe('confirmed');
+      expect(res.body.kots).toHaveLength(1);
+      expect(res.body.events.at(-1)).toMatchObject({
+        type: 'table_transferred',
+        byName: 'Staff waiter',
+        detail: { from: 'T-A', to: 'T-C' },
+      });
+      const tables = (await get(`/outlets/${owner.mainId}/tables`, waiter))
+        .body;
+      expect(tables.find((t: any) => t.id === a1.id).orders).toEqual([]);
+      const otherOutlet = (
+        await get(`/outlets/${andheri}/tables`, owner.cookie)
+      ).body[0];
+      const wrong = await send('post', `/orders/${first.id}/transfer`, waiter, {
+        tableId: otherOutlet.id,
+      });
+      expect(fieldsOf(wrong)).toEqual(['tableId']);
+      const takeaway = (await take({ orderType: 'takeaway' })).body;
+      const notDineIn = await send(
+        'post',
+        `/orders/${takeaway.id}/transfer`,
+        waiter,
+        { tableId: a1.id },
+      );
+      expect(fieldsOf(notDineIn)).toEqual(['tableId']);
+
+      const setup = (await get(`${orders()}/setup`, waiter)).body;
+      expect(setup.orderTypes).toEqual(['dine_in', 'takeaway']);
+      expect(setup.waiters.map((p: any) => p.name)).toEqual([
+        'Owner asha',
+        'Staff cashier',
+        'Staff manager',
+        'Staff waiter',
+      ]);
+    });
+
     it('manages tables as an owner or manager only, with one name per outlet', async () => {
       const dup = await send(
         'post',
