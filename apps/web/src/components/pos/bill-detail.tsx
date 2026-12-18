@@ -12,12 +12,14 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ApiError } from "@/lib/api-client";
 import { can } from "@/lib/auth";
-import { type Bill, type BillEvent, billState, billTitle, cancelBill, discountText, eventTitle, getBill, lineChoices, METHOD_LABELS, paymentText, rateText, refundBill, unitsOn } from "@/lib/bills";
+import { type Bill, type BillEvent, billState, billTitle, cancelBill, discountText, eventTitle, getBill, getBillingSetup, lineChoices, METHOD_LABELS, paymentText, rateText, recordPrint, refundBill, unitsOn } from "@/lib/bills";
+import type { PaperWidth } from "@/lib/printers";
 import { whenText } from "@/lib/cash-register";
 import { cn } from "@/lib/cn";
 import { formatInr } from "@/lib/money";
 import { CHANNEL_LABELS } from "@/lib/outlet-menu";
 import { ReasonDialog } from "./bill-dialogs";
+import { usePrint } from "./bill-print";
 import { RefundDialog } from "./refund-dialog";
 
 const CANCEL_REASONS = ["Guest left without paying", "Made by mistake", "Duplicate bill", "Test bill"];
@@ -40,6 +42,10 @@ function Detail() {
   const [problem, setProblem] = useState<string>();
   const [asking, setAsking] = useState<"refund" | "cancel">();
   const [notice, setNotice] = useState<string>();
+  const [printProblem, setPrintProblem] = useState<string>();
+  const [receiptPaper, setReceiptPaper] = useState<PaperWidth>("80mm");
+  const [printing, setPrinting] = useState<PaperWidth>();
+  const { print, host } = usePrint();
 
   useEffect(() => {
     // The id is read from the address in the browser: the page itself is the same for every bill.
@@ -47,7 +53,13 @@ function Detail() {
     const controller = new AbortController();
     const missing = "This bill does not exist, or it belongs to an outlet you do not work at.";
     (billId ? getBill(billId, controller.signal) : Promise.reject(new ApiError(missing, 404, "NOT_FOUND")))
-      .then(setBill)
+      .then((loaded) => {
+        setBill(loaded);
+        // The paper of the outlet's receipt printer decides the layout of "Print".
+        getBillingSetup(loaded.outletId, controller.signal)
+          .then((setup) => setReceiptPaper(setup.receiptPaper))
+          .catch(() => undefined);
+      })
       .catch((error) => {
         if (controller.signal.aborted) return;
         setProblem(error instanceof ApiError && (error.status === 404 || error.status === 403 || error.status === 400) ? missing : "The bill could not be loaded. Please reload the page.");
@@ -74,6 +86,21 @@ function Detail() {
   const mayCancel = bill.status === "draft" || (mayManage && bill.status !== "cancelled" && refundable === 0);
   const units = unitsOn(bill);
   const included = bill.pricesIncludeTax ? " (included)" : "";
+
+  /** Prints the bill as it was issued. Any print after the first is marked a duplicate. */
+  async function printOn(paper: PaperWidth) {
+    setPrinting(paper);
+    setPrintProblem(undefined);
+    try {
+      const result = await recordPrint(bill!.id);
+      setBill(result.bill);
+      print({ kind: "bill", bill: result.bill, paper, duplicate: result.duplicate });
+    } catch (error) {
+      setPrintProblem(`The bill could not be printed${error instanceof ApiError ? `: ${error.message}` : "."} The bill itself is not affected.`);
+    } finally {
+      setPrinting(undefined);
+    }
+  }
 
   /** Opens the bill on the billing screen, where it can be changed or paid. */
   function openInPos() {
@@ -107,6 +134,17 @@ function Detail() {
               {bill.status === "draft" ? "Open on the billing screen" : `Take payment · ${formatInr(bill.amounts.duePaise)}`}
             </Button>
           )}
+          {bill.status !== "draft" && (
+            <Button variant="secondary" loading={printing === receiptPaper} onClick={() => void printOn(receiptPaper)}>
+              <Printer aria-hidden className="size-4" />
+              {bill.printCount > 0 ? "Print a copy" : "Print"}
+            </Button>
+          )}
+          {bill.status !== "draft" && receiptPaper !== "a4" && (
+            <Button variant="secondary" loading={printing === "a4"} onClick={() => void printOn("a4")}>
+              A4 invoice
+            </Button>
+          )}
           {mayManage && refundable > 0 && bill.status !== "cancelled" && (
             <Button variant="secondary" onClick={() => setAsking("refund")}>
               <Undo2 aria-hidden className="size-4" />
@@ -126,6 +164,19 @@ function Detail() {
         <div role="status" className="mb-4 rounded-control border border-success/25 bg-success-soft px-4 py-3 text-sm text-ink">
           {notice}
         </div>
+      )}
+      {printProblem && (
+        <div role="alert" className="mb-4 flex items-start justify-between gap-3 rounded-control border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-ink">
+          <span>{printProblem}</span>
+          <button type="button" onClick={() => void printOn(receiptPaper)} className="shrink-0 font-medium text-danger underline-offset-2 hover:underline">
+            Try again
+          </button>
+        </div>
+      )}
+      {bill.printCount > 0 && bill.status !== "draft" && (
+        <p className="mb-4 text-sm text-muted">
+          Printed {bill.printCount} {bill.printCount === 1 ? "time" : "times"}. Printing it again as it stands now is marked &ldquo;Duplicate&rdquo;. To save a PDF, choose &ldquo;Save as PDF&rdquo; in the print window.
+        </p>
       )}
       {bill.status === "cancelled" && (
         <div role="status" className="mb-4 rounded-control border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-ink">
@@ -154,7 +205,7 @@ function Detail() {
                         {line.quantity} × {line.name}
                       </p>
                       <p className="text-xs text-muted">
-                        {[lineChoices(line), `${formatInr(line.unitPricePaise, { trim: true })} each`, `GST ${rateText(line.taxRateBps)}`, line.discount ? discountText(line.discount) : "", line.status === "void" ? `Void: ${line.voidReason}` : ""].filter(Boolean).join(" · ")}
+                        {[lineChoices(line), `${formatInr(line.unitPricePaise, { trim: true })} each`, bill.chargeTax ? `GST ${rateText(line.taxRateBps)}` : "", line.hsnCode ? `HSN ${line.hsnCode}` : "", line.discount ? discountText(line.discount) : "", line.status === "void" ? `Void: ${line.voidReason}` : ""].filter(Boolean).join(" · ")}
                       </p>
                     </div>
                   </div>
@@ -223,6 +274,20 @@ function Detail() {
         </div>
 
         <aside className="space-y-5">
+          {bill.seller && (
+            <section aria-label="Issued by" className="rounded-card border border-line bg-surface p-5 text-sm">
+              <h2 className="text-base font-semibold text-ink">Issued by</h2>
+              <div className="mt-2 space-y-0.5 text-muted">
+                <p className="font-medium text-ink">{bill.seller.legalName ?? bill.seller.restaurantName}</p>
+                {bill.seller.outletName !== (bill.seller.legalName ?? bill.seller.restaurantName) && <p>{bill.seller.outletName}</p>}
+                {bill.seller.addressLines.map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+                {bill.seller.gstin ? <p>GSTIN {bill.seller.gstin}</p> : <p>Not registered for GST</p>}
+                {bill.seller.fssaiNumber && <p>FSSAI {bill.seller.fssaiNumber}</p>}
+              </div>
+            </section>
+          )}
           {(bill.customerName || bill.customerPhone || bill.customerGstin || bill.notes) && (
             <section aria-label="Customer" className="rounded-card border border-line bg-surface p-5 text-sm">
               <h2 className="text-base font-semibold text-ink">Customer</h2>
@@ -262,6 +327,7 @@ function Detail() {
         </aside>
       </div>
 
+      {host}
       {asking === "refund" && (
         <RefundDialog
           bill={bill}

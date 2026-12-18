@@ -44,6 +44,7 @@ interface Values {
   serviceCharge: boolean;
   serviceChargePercent: string;
   serviceChargeOrderTypes: OrderType[];
+  printAfterPayment: boolean;
 }
 
 const toValues = (s: OutletSettings): Values => ({
@@ -56,6 +57,7 @@ const toValues = (s: OutletSettings): Values => ({
   serviceCharge: s.serviceChargePercent > 0,
   serviceChargePercent: s.serviceChargePercent > 0 ? String(s.serviceChargePercent) : "",
   serviceChargeOrderTypes: s.serviceChargeOrderTypes,
+  printAfterPayment: s.printAfterPayment,
 });
 
 const fromValues = (v: Values): OutletSettings => ({
@@ -67,6 +69,7 @@ const fromValues = (v: Values): OutletSettings => ({
   rounding: v.rounding,
   serviceChargePercent: v.serviceCharge ? Number(v.serviceChargePercent) : 0,
   serviceChargeOrderTypes: v.serviceChargeOrderTypes,
+  printAfterPayment: v.printAfterPayment,
 });
 
 /** The groups shown as sections, each resettable as a whole. */
@@ -75,6 +78,7 @@ const GROUPS = {
   paymentMethods: ["paymentMethods"],
   bill: ["billPrefix", "billHeader", "billFooter", "rounding"],
   serviceCharge: ["serviceChargePercent", "serviceChargeOrderTypes"],
+  printing: ["printAfterPayment"],
 } as const satisfies Record<string, readonly SettingKey[]>;
 type Group = keyof typeof GROUPS;
 
@@ -321,6 +325,19 @@ function SettingsForm({ source }: { source: Source }) {
             error={errors.serviceChargeOrderTypes}
           />
         )}
+      </FormSection>
+
+      <FormSection title="Printing" description="When the receipt is printed. Printers and their paper are set up on the outlet's Printers tab." aside={aside("printing")}>
+        <ChoiceCards
+          legend="After a bill is paid"
+          name="printAfterPayment"
+          value={values.printAfterPayment ? "on" : "off"}
+          onChange={(v) => set("printAfterPayment", v === "on")}
+          options={[
+            { value: "off", label: "Print when asked", description: "The cashier presses Print receipt when the guest wants one." },
+            { value: "on", label: "Print the receipt straight away", description: "The print window opens as soon as the bill is paid." },
+          ]}
+        />
       </FormSection>
 
       <SaveBar message={notice ?? (dirty ? "You have changes that are not saved." : undefined)}>

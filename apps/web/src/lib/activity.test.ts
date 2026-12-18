@@ -91,6 +91,12 @@ describe("describeActivity", () => {
     expect(describeActivity(entry("bill.cancelled", { invoiceNumber: "AND-2627-000012", totalPaise: 4200, reason: "Guest left" }), nameOf).title).toBe("Cancelled bill AND-2627-000012 of ₹42.00");
   });
 
+  it("puts printing and printers in words", () => {
+    expect(describeActivity(entry("bill.printed", { outletName: "Andheri", invoiceNumber: "AND-2627-000012", copy: 1 }), nameOf).title).toBe("Printed bill AND-2627-000012 at Andheri");
+    expect(describeActivity(entry("bill.reprinted", { invoiceNumber: "AND-2627-000012", copy: 3 }), nameOf)).toEqual({ title: "Printed a duplicate of bill AND-2627-000012", detail: "Copy 3", tone: "warning" });
+    expect(describeActivity(entry("printer.deactivated", { outletName: "Andheri", name: "Counter printer" }), nameOf).title).toBe("Switched off printer Counter printer at Andheri");
+  });
+
   it("shows an action it does not know as it is stored", () => {
     expect(describeActivity(entry("billing.refunded"), nameOf).title).toBe("billing.refunded");
   });

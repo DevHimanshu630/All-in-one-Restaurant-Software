@@ -49,6 +49,8 @@ const sharedShape = {
     ORDER_TYPES,
     'Choose at least one order type for the service charge.',
   ),
+  /** Open the print window for the receipt as soon as a bill is paid. */
+  printAfterPayment: z.boolean({ error: 'Choose yes or no.' }),
 };
 
 const billPrefix = z
@@ -82,6 +84,7 @@ export const BUILT_IN_SETTINGS: SharedSettings = {
   rounding: 'nearest_rupee',
   serviceChargePercent: 0,
   serviceChargeOrderTypes: ['dine_in'],
+  printAfterPayment: false,
 };
 
 /** Every field optional; `null` puts a setting back to its default. */

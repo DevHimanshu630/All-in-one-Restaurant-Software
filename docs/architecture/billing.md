@@ -1,6 +1,6 @@
 # Billing
 
-Bills are made on the **POS & Billing** screen (`/pos`), at the outlet the person is working at. This document covers a bill while it is being made (a *draft*). Invoices, payments, the cash register, refunds and printing are added to it as they ship.
+Bills are made on the **POS & Billing** screen (`/pos`), at the outlet the person is working at. This document covers a bill from the first item to the printed receipt: drafts, issuing, payments, the cash register, refunds, cancelling, history and printing.
 
 ## Tables
 
@@ -153,6 +153,22 @@ A cancelled bill cannot be changed, paid or cancelled again.
 - It is read only. There is no endpoint that deletes a bill; records stay for as long as tax law needs them.
 - `GET /bills/:id` carries `events`: the bill's story in order (started, issued, each payment, each refund, each print, cancelled) with who and when.
 
+## Printing
+
+Bills are printed **through the browser**. The app lays the bill out for the paper, opens the browser's print window, and the person picks the printer there, or "Save as PDF". There is no print server, no driver of our own and no agent to install; any printer the computer can print to works, thermal or office.
+
+- **Layouts** (`apps/web/src/components/pos/bill-print.tsx`): a receipt for 58 mm and 80 mm rolls, and a full-page invoice for A4 with the HSN/SAC column and the tax table by rate. Both show the seller as stored on the bill, the bill number, items, discounts, service charge, CGST and SGST, round off, total, how it was paid, and the outlet's header and footer text.
+- **What is printed is the bill as issued.** Nothing is read from the menu or the settings at print time, so a reprint years later is the same.
+- A composition outlet's bill of supply carries the line the law asks for; an unregistered outlet prints a plain bill with no GST.
+- **Printers** (table `printers`, Outlet → Printers): a name, what it is for (receipts or kitchen tickets), its paper (58 mm, 80 mm, A4), one default per purpose, on or off. Receipts use the paper of the default receipt printer, or 80 mm when none is set up. "Test print" prints a page that shows whether the width is right.
+- **Print after payment** is an outlet setting (Settings → Printing).
+- **Originals and duplicates** (table `bill_prints`, `POST /bills/:id/prints`): a bill is an original once for each state it has been in (issued, after each payment or refund, cancelled). Printing it again in the same state is marked "DUPLICATE". A cancelled bill prints with "CANCELLED". Every print is kept with who and when, and shows in the bill's timeline and the activity log.
+- A draft cannot be printed. "Print bill" on a draft asks first, then issues it.
+- **If printing fails** (printer off, out of paper), the browser or the printer says so. The bill and its payment are already saved and are not affected; the person prints again from the bill or from Billing history.
+- **PDF:** "Save as PDF" in the print window gives the same page as the print.
+
+How the browser hides the rest of the page while a bill prints: the bill is rendered into `.print-area` under `<body>`, and `body.printing-bill` (set only during a print) hides everything else in `@media print`. Printing any other page with the browser's own Print is unchanged.
+
 ## Endpoints
 
 All need `billing.use` and assignment to the outlet.
@@ -168,6 +184,8 @@ All need `billing.use` and assignment to the outlet.
 | `PUT /bills/:id/service-charge` | Take the service charge off, or put it back. |
 | `POST /bills/:id/cancel` | Cancel a bill, with a reason. The bill is kept. |
 | `POST /bills/:id/refunds` | Give money back, by amount or by items. |
+| `POST /bills/:id/prints` | Record a print; says whether it is a duplicate. |
+| `GET` / `POST /outlets/:outletId/printers` · `PATCH /printers/:id` | The printers of an outlet. |
 | `GET /outlets/:outletId/bills/history` · `/cashiers` | Every bill of the outlet, with filters; the people who billed there. |
 | `POST /bills/:id/finalise` | Issue the bill: number, seller details, locked. |
 | `POST /bills/:id/payments` | Record one part of the payment. |
@@ -179,7 +197,7 @@ Every response is the whole bill with its amounts, so a screen never calculates 
 
 ## The screen
 
-`apps/web/src/components/pos/`: `pos-page.tsx` (menu, open bills, state), `bill-panel.tsx` (the bill), `item-chooser.tsx` (sizes and add-ons), `bill-dialogs.tsx` (discount, reason, customer), `payment-dialog.tsx` (cash, UPI, card, split), `cash-register.tsx` (the drawer, at `/pos/cash-register`), `bill-history.tsx` (`/pos/history`), `bill-detail.tsx` (`/pos/bill?id=`), `refund-dialog.tsx`.
+`apps/web/src/components/pos/`: `pos-page.tsx` (menu, open bills, state), `bill-panel.tsx` (the bill), `item-chooser.tsx` (sizes and add-ons), `bill-dialogs.tsx` (discount, reason, customer), `payment-dialog.tsx` (cash, UPI, card, split), `cash-register.tsx` (the drawer, at `/pos/cash-register`), `bill-history.tsx` (`/pos/history`), `bill-detail.tsx` (`/pos/bill?id=`), `refund-dialog.tsx`, `bill-print.tsx` (receipt and invoice layouts, the print flow). Printers are at Outlet → Printers (`components/outlets/outlet-printers.tsx`).
 
 - Changes are sent **one after another** in the order they were tapped, so fast taps never overtake each other.
 - `/` jumps to search; ↑ and ↓ move through the matches; Enter adds the marked one. A short code matches before a name.

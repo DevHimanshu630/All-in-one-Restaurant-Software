@@ -40,6 +40,8 @@ import {
   type RefundInput,
   refundSchema,
   type PaymentInput,
+  type PrintResult,
+  printResultSchema,
   paymentSchema,
   discountSchema,
   lineIdSchema,
@@ -367,6 +369,26 @@ export class BillsController {
     @Body({ schema: paymentSchema }) body: PaymentInput,
   ): Promise<Bill> {
     return this.payments.pay(auth, id, body);
+  }
+
+  @Post('prints')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Record that a bill is being printed',
+    description:
+      'Call this before printing. A bill is printed as an original once for each state it has been in: when issued, after each payment or refund, when cancelled. Printing it again in the same state comes back with `duplicate: true` and must be printed with a "Duplicate" mark. The bill, its amounts and its number never change: what is printed is always the bill as it was issued. Every print is kept with who and when. A draft cannot be printed: issue it first.',
+  })
+  @ApiResponse({ status: 200, standardSchema: printResultSchema })
+  @ApiResponse({
+    status: 409,
+    description: 'The bill has not been issued yet.',
+    standardSchema: apiErrorSchema,
+  })
+  print(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', { schema: billIdSchema }) id: string,
+  ): Promise<PrintResult> {
+    return this.bills.recordPrint(auth, id);
   }
 
   @Post('refunds')

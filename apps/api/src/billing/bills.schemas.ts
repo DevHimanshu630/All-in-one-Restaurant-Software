@@ -305,6 +305,8 @@ export const billLineSchema = z.object({
   name: z.string(),
   variantName: z.string().nullable(),
   code: z.string().nullable(),
+  /** The HSN or SAC code copied from the menu, for the tax invoice. */
+  hsnCode: z.string().nullable(),
   foodType: z.enum(['veg', 'non_veg', 'egg']),
   modifiers: z.array(
     z.object({
@@ -425,7 +427,20 @@ export const billingSetupSchema = z.object({
   discountLimitBps: z.number().int().nullable(),
   /** How guests can pay at this outlet, in the order to offer them. */
   paymentMethods: z.array(z.enum(['cash', 'card', 'upi'])),
+  /** The paper of the outlet's default receipt printer; 80 mm when none is set up. */
+  receiptPaper: z.enum(['58mm', '80mm', 'a4']),
+  /** Open the print window for the receipt as soon as a bill is paid. */
+  printAfterPayment: z.boolean(),
 });
+
+export const printResultSchema = z.object({
+  /** True when the bill was already printed as it stands now: the copy is marked "Duplicate". */
+  duplicate: z.boolean(),
+  /** How many times the bill has been printed, this one included. */
+  copy: z.number().int(),
+  bill: billSchema,
+});
+export type PrintResult = z.infer<typeof printResultSchema>;
 export type BillingSetup = z.infer<typeof billingSetupSchema>;
 
 /** `status`: `unpaid` is issued with nothing paid; `refunded` is any bill with money given back. */

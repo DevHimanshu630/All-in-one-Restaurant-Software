@@ -31,6 +31,7 @@ import type {
   DiscountInput,
   UpdateBillInput,
   UpdateLineInput,
+  PrintResult,
   Seller,
 } from './bills.schemas.js';
 import { financialYear, invoiceNumber } from './invoice-number.js';
@@ -66,6 +67,7 @@ interface BillConfig {
   serviceChargeOrderTypes: OrderChannel[];
   orderTypes: OrderChannel[];
   paymentMethods: PaymentMethod[];
+  printAfterPayment: boolean;
 }
 
 /** What is needed to issue a bill, read before the bill is locked. */
@@ -167,6 +169,17 @@ export class BillsService {
         ? null
         : CASHIER_DISCOUNT_LIMIT_BPS,
       paymentMethods: config.paymentMethods,
+      receiptPaper: await this.tenantDb.run(async (trx) => {
+        const printer = await trx
+          .selectFrom('printers')
+          .select('paper_width')
+          .where('outlet_id', '=', outletId)
+          .where('purpose', '=', 'receipt')
+          .where('is_default', '=', true)
+          .executeTakeFirst();
+        return printer?.paper_width ?? '80mm';
+      }),
+      printAfterPayment: config.printAfterPayment,
     };
   }
 
@@ -693,6 +706,75 @@ export class BillsService {
     );
   }
 
+  /**
+   * Records that the bill is being printed. A bill is printed as an original
+   * once for each state it has been in: when issued, after each payment or
+   * refund, when cancelled. Printing it again in the same state is a
+   * duplicate and is marked so. Printing never changes the bill and never
+   * gives it a new number.
+   */
+  async recordPrint(actor: AuthContext, billId: string): Promise<PrintResult> {
+    return this.tenantDb.run(async (trx) => {
+      await this.find(trx, actor, billId);
+      const bill = await this.lock(trx, billId);
+      if (bill.status === 'draft') {
+        throw new ApiException(
+          409,
+          'BILL_NOT_ISSUED',
+          'Issue the bill before printing it.',
+        );
+      }
+      const earlier = await trx
+        .selectFrom('bill_prints')
+        .select('printed_at')
+        .where('bill_id', '=', billId)
+        .execute();
+      // When the bill last changed: a receipt printed after a payment is not
+      // a copy of the bill that was printed before it.
+      const last = async (table: 'payments' | 'refunds') =>
+        (
+          await trx
+            .selectFrom(table)
+            .select((eb) => eb.fn.max('created_at').as('at'))
+            .where('bill_id', '=', billId)
+            .executeTakeFirst()
+        )?.at ?? null;
+      const changedAt = Math.max(
+        ...[
+          bill.finalised_at,
+          bill.cancelled_at,
+          await last('payments'),
+          await last('refunds'),
+        ].map((at) => (at ? new Date(at).getTime() : 0)),
+      );
+      const duplicate = earlier.some(
+        (print) => print.printed_at.getTime() >= changedAt,
+      );
+      const copy = earlier.length + 1;
+      await trx
+        .insertInto('bill_prints')
+        .values({
+          tenant_id: actor.tenantId,
+          bill_id: billId,
+          duplicate,
+          printed_by: actor.userId,
+        })
+        .execute();
+      await this.audit(
+        trx,
+        actor,
+        duplicate ? 'bill.reprinted' : 'bill.printed',
+        {
+          billId,
+          outletId: bill.outlet_id,
+          invoiceNumber: bill.invoice_number,
+          copy,
+        },
+      );
+      return { duplicate, copy, bill: await this.toBill(trx, bill) };
+    });
+  }
+
   async issueContext(outletId: string): Promise<IssueContext> {
     const [{ settings }, config] = await Promise.all([
       this.outletSettings.getSettings(outletId),
@@ -1054,6 +1136,7 @@ export class BillsService {
         serviceChargeOrderTypes: settings.serviceChargeOrderTypes,
         orderTypes: settings.orderTypes,
         paymentMethods: settings.paymentMethods,
+        printAfterPayment: settings.printAfterPayment,
       };
     });
   }
@@ -1265,6 +1348,7 @@ export class BillsService {
         name: line.name,
         variantName: line.variant_name,
         code: line.code,
+        hsnCode: line.hsn_code,
         foodType: line.food_type,
         modifiers: (line.modifiers as ModifierSnapshot[]).map((m) => ({
           groupName: m.groupName,

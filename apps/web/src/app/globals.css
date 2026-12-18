@@ -46,3 +46,25 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans), system-ui, sans-serif;
 }
+
+/*
+ * Printing a bill. The receipt or invoice is rendered into `.print-area`,
+ * straight under <body>. While a bill is being printed everything else is
+ * taken out of the page, so only the bill reaches the printer. Printing any
+ * other page with the browser's own Print works as usual.
+ */
+.print-area {
+  display: none;
+}
+@media print {
+  body.printing-bill {
+    background: #fff;
+  }
+  body.printing-bill > *:not(.print-area) {
+    display: none !important;
+  }
+  body.printing-bill > .print-area {
+    display: block;
+    color: #000;
+  }
+}
