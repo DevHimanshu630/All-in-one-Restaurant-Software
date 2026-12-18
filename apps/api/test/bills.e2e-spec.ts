@@ -660,6 +660,37 @@ describe('Billing: bills being made (e2e)', () => {
       });
     });
 
+    it('is added to the order types the outlet chooses', async () => {
+      const bad = await send(
+        'patch',
+        `/outlets/${owner.mainId}/settings`,
+        owner.cookie,
+        { serviceChargeOrderTypes: [] },
+      );
+      expect(bad.status).toBe(400);
+      expect(fieldsOf(bad)).toEqual(['serviceChargeOrderTypes']);
+      await send('patch', `/outlets/${owner.mainId}/settings`, owner.cookie, {
+        serviceChargeOrderTypes: ['takeaway', 'dine_in'],
+      }).expect(200);
+      const setup = await get(`/outlets/${owner.mainId}/bills/setup`, cashier);
+      expect(setup.body.serviceChargeOrderTypes).toEqual([
+        'dine_in',
+        'takeaway',
+      ]);
+      const takeaway = await newBill(cashier, 'takeaway');
+      const res = await add(takeaway.id, { itemId: tea, quantity: 3 });
+      expect(res.body.amounts).toMatchObject({
+        serviceChargePaise: 600,
+        totalPaise: 6900,
+      });
+      await send('patch', `/outlets/${owner.mainId}/settings`, owner.cookie, {
+        serviceChargeOrderTypes: null,
+      }).expect(200);
+      // A draft follows the setting: the next change works it out again.
+      const after = await add(takeaway.id, { itemId: tea });
+      expect(after.body.amounts.serviceChargePaise).toBe(0);
+    });
+
     it('can be taken off for a guest, with a reason, and put back', async () => {
       const path = `/bills/${bill.id}/service-charge`;
       const noReason = await send('put', path, cashier, { apply: false });
@@ -821,7 +852,7 @@ describe('Billing: bills being made (e2e)', () => {
       expect(res.status).toBe(200);
       expect(res.body.length).toBeGreaterThan(5);
       const times = res.body.map((b: any) => b.createdAt);
-      expect(times).toEqual([...times].sort());
+      expect(times).toEqual([...times].sort((a, b) => a.localeCompare(b)));
       expect(res.body[0]).toMatchObject({
         status: 'draft',
         tableLabel: 'T4',

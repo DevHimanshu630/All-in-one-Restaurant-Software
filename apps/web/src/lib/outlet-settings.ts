@@ -12,6 +12,8 @@ export interface SharedSettings {
   rounding: Rounding;
   /** 0 means no service charge. */
   serviceChargePercent: number;
+  /** The order types the service charge is added to. */
+  serviceChargeOrderTypes: OrderType[];
 }
 export interface OutletSettings extends SharedSettings {
   billPrefix: string;

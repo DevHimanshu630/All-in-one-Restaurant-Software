@@ -375,6 +375,7 @@ describe('Outlet settings and opening hours (e2e)', () => {
         billFooter: 'Thank you. Please visit again.',
         rounding: 'nearest_rupee',
         serviceChargePercent: 0,
+        serviceChargeOrderTypes: ['dine_in'],
         billPrefix: 'AND',
       });
     });

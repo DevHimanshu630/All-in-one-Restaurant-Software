@@ -37,8 +37,6 @@ type LineRow = Selectable<BillLinesTable>;
 
 /** The most a cashier may discount a bill by, in basis points. More needs `billing.manage`. */
 export const CASHIER_DISCOUNT_LIMIT_BPS = 1000;
-/** The order types a service charge is added to. */
-const SERVICE_CHARGE_ORDER_TYPES: OrderChannel[] = ['dine_in'];
 const ORDER_TYPE_WORDS: Record<OrderChannel, string> = {
   dine_in: 'dine-in',
   takeaway: 'takeaway',
@@ -60,6 +58,8 @@ interface BillConfig {
   roundToRupee: boolean;
   /** The outlet's service charge, in basis points; 0 for none. */
   serviceChargeBps: number;
+  /** The order types the service charge is added to. */
+  serviceChargeOrderTypes: OrderChannel[];
   orderTypes: OrderChannel[];
 }
 
@@ -135,7 +135,7 @@ export class BillsService {
     return {
       orderTypes: config.orderTypes,
       serviceChargeBps: config.serviceChargeBps,
-      serviceChargeOrderTypes: SERVICE_CHARGE_ORDER_TYPES,
+      serviceChargeOrderTypes: config.serviceChargeOrderTypes,
       pricesIncludeTax: config.pricesIncludeTax,
       chargeTax: config.chargeTax,
       discountLimitBps: this.mayManage(actor)
@@ -709,7 +709,7 @@ export class BillsService {
       .orderBy('position')
       .execute();
     const billDiscount = toDiscount(bill.discount_type, bill.discount_value);
-    const rate = SERVICE_CHARGE_ORDER_TYPES.includes(bill.order_type)
+    const rate = config.serviceChargeOrderTypes.includes(bill.order_type)
       ? config.serviceChargeBps
       : 0;
     const amounts = calculateBill({
@@ -792,6 +792,7 @@ export class BillsService {
         chargeTax: outlet.gst_type === 'regular',
         roundToRupee: settings.rounding === 'nearest_rupee',
         serviceChargeBps: Math.round(settings.serviceChargePercent * 100),
+        serviceChargeOrderTypes: settings.serviceChargeOrderTypes,
         orderTypes: settings.orderTypes,
       };
     });

@@ -31,6 +31,36 @@ export interface BillPanelProps {
   onBack: () => void;
 }
 
+/** The quantity of a line, typed directly. Saved on Enter or when the person leaves the field. */
+function QuantityField({ line, onCommit }: { line: BillLine; onCommit: (quantity: number) => void }) {
+  const [text, setText] = useState<string>();
+  const commit = () => {
+    if (text === undefined) return;
+    const clean = text.trim();
+    setText(undefined);
+    if (clean === String(line.quantity)) return;
+    // Anything that is not a whole number is passed on as it is, so the screen can say why it was refused.
+    onCommit(/^\d+$/.test(clean) ? Number(clean) : Number.NaN);
+  };
+  return (
+    <input
+      aria-label={`${line.name}: quantity`}
+      inputMode="numeric"
+      autoComplete="off"
+      maxLength={3}
+      value={text ?? String(line.quantity)}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") setText(undefined);
+      }}
+      className="h-9 w-11 border-x border-line bg-transparent text-center text-[15px] font-semibold tabular-nums text-ink outline-none focus:bg-brand-soft"
+    />
+  );
+}
+
 /** A table number or name, saved when the person leaves the field. */
 function TableField({ initial, onCommit }: { initial: string; onCommit: (value: string) => void }) {
   const [value, setValue] = useState(initial);
@@ -166,9 +196,7 @@ export function BillPanel(props: BillPanelProps) {
                         <Trash2 aria-hidden className="size-4" />
                       </button>
                     )}
-                    <span aria-label={`${line.name}: quantity ${line.quantity}`} className="min-w-8 px-1 text-center text-[15px] font-semibold tabular-nums text-ink">
-                      {line.quantity}
-                    </span>
+                    <QuantityField line={line} onCommit={(quantity) => props.onQuantity(line, quantity)} />
                     <button type="button" aria-label={`${line.name}: one more`} disabled={line.quantity >= 999} onClick={() => props.onQuantity(line, line.quantity + 1)} className={stepClass}>
                       <Plus aria-hidden className="size-4" />
                     </button>

@@ -50,7 +50,7 @@ A voided line stays on the bill and counts for nothing.
 |---|---|
 | Is GST charged at all? | Only when the outlet is a **regular** GST taxpayer. A composition or unregistered outlet charges none. |
 | Do prices include GST? | The restaurant profile. |
-| Service charge rate | The outlet's settings. Added to **dine-in** bills only. A guest may ask for it to be taken off: that needs a reason and is recorded. |
+| Service charge | The outlet's settings: the percentage, and the order types it is added to (dine-in unless the outlet chooses otherwise). A guest may ask for it to be taken off a bill: that needs a reason and is recorded. |
 | Rounding | The outlet's settings: nearest rupee, or none. |
 | Order types | The outlet's settings. A bill has one; it can change only while the bill has no items, because each order type has its own menu and prices. |
 
@@ -93,6 +93,7 @@ Every response is the whole bill with its amounts, so a screen never calculates 
 `apps/web/src/components/pos/`: `pos-page.tsx` (menu, open bills, state), `bill-panel.tsx` (the bill), `item-chooser.tsx` (sizes and add-ons), `bill-dialogs.tsx` (discount, reason, customer).
 
 - Changes are sent **one after another** in the order they were tapped, so fast taps never overtake each other.
-- `/` jumps to search; Enter adds the first match. A short code matches before a name.
+- `/` jumps to search; ↑ and ↓ move through the matches; Enter adds the marked one. A short code matches before a name.
+- A quantity can be changed with plus and minus or typed. Fewer of an item already sent to the kitchen needs a manager or owner and a reason.
 - On a desktop or tablet the bill is beside the menu. On a phone it is behind a "View bill" bar that shows the total.
 - The bill in hand is remembered for the browser tab, so a reload comes back to it.
