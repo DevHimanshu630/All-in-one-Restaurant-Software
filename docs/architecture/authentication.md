@@ -72,7 +72,14 @@ Staff without an email address cannot use "Forgot password?". Their owner or man
 - Staff do not sign up. An owner or manager adds them on the Staff screen with a name, a role, and a mobile number or email.
 - The API returns a temporary password once (12 characters, no look-alike letters). It is never stored in readable form and cannot be shown again; a new one can be issued.
 - At first sign-in the person must choose their own password. Until then every endpoint except "who am I", change password and sign out returns 403 `PASSWORD_CHANGE_REQUIRED`.
-- Roles are fixed: owner, manager, cashier, waiter, kitchen. Each role maps to a list of permissions in `apps/api/src/auth/permissions.ts`.
+- Roles are fixed: owner, manager, cashier, waiter, kitchen. Each role has a built-in list of permissions in `apps/api/src/auth/permissions.ts`.
+- An **owner can change what a role may do** in their restaurant (Staff → Roles and permissions; `GET /roles`, `PUT` and `DELETE /roles/:role/permissions`). The change is kept in `role_permissions` (one row per restaurant and role; no row means the built-in list) and never affects another restaurant.
+  - The owner role always has everything and cannot be changed, so an owner cannot lock themselves out.
+  - Managing the business and the subscription stay with the owner and cannot be given to another role.
+  - Only the owner role may change permissions, whatever permissions a manager has been given.
+  - A change applies to that role's very next request: permissions are read with the session on every request, so nobody needs to sign in again.
+  - Every change is in the activity log (`role.permissions_updated`) with what was switched on and off.
+- `@RequirePermission('a', 'b')` with several permissions lets in anyone who has at least one of them.
 - An endpoint names the permission it needs with `@RequirePermission('staff.manage')`. A user without it gets 403 `FORBIDDEN`.
 - The role is read on every request, so a role change or a deactivation takes effect on the person's next action, not their next sign-in.
 
@@ -122,5 +129,4 @@ To record an action from a new module, insert a row in the same transaction as t
 - Password reset by SMS for accounts that have only a mobile number. It needs an SMS provider.
 - Mobile OTP sign-in (RMS-346) and PIN sign-in at the POS (RMS-342).
 - A limit on sign-in attempts per IP address, in addition to the per-account pause.
-- Letting an owner switch individual permissions on or off for a role (RMS-23). Today the mapping is fixed in code.
 - Inviting staff by email or SMS (RMS-345). Today the owner passes the temporary password on by hand.

@@ -944,6 +944,9 @@ export class OrdersService {
           .selectAll()
           .where('order_id', '=', orderId)
           .where('status', '=', 'active')
+          // In the order they were asked for, so the new order lists them the same way.
+          .orderBy('position')
+          .orderBy('id')
           .forUpdate()
           .execute();
         const asked = new Map<string, number>();
@@ -1085,7 +1088,22 @@ export class OrdersService {
   async setup(actor: AuthContext, outletId: string) {
     const waiters = await this.waiters(actor, outletId);
     const config = await this.bills.config(outletId);
-    return { orderTypes: config.orderTypes, waiters };
+    const printer = await this.tenantDb.run((trx) =>
+      trx
+        .selectFrom('printers')
+        .select('paper_width')
+        .where('outlet_id', '=', outletId)
+        .where('purpose', '=', 'kitchen')
+        .where('status', '=', 'active')
+        .orderBy('is_default', 'desc')
+        .executeTakeFirst(),
+    );
+    return {
+      orderTypes: config.orderTypes,
+      waiters,
+      kotPrinting: config.kotPrinting,
+      kitchenPaper: printer?.paper_width ?? '80mm',
+    };
   }
 
   /** The people who can be put on an order as its waiter: everyone active who works at the outlet. */

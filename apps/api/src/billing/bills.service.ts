@@ -69,6 +69,8 @@ export interface BillConfig {
   orderTypes: OrderChannel[];
   paymentMethods: PaymentMethod[];
   printAfterPayment: boolean;
+  /** Print a paper ticket for the kitchen when an order is sent. */
+  kotPrinting: boolean;
   /** Fixed charges by order type, in paise; 0 for none. */
   charges: Record<OrderChannel, number>;
   /** The GST rate of those charges: the restaurant's default rate. */
@@ -1307,6 +1309,7 @@ export class BillsService {
         orderTypes: settings.orderTypes,
         paymentMethods: settings.paymentMethods,
         printAfterPayment: settings.printAfterPayment,
+        kotPrinting: settings.kotPrinting,
         charges: {
           dine_in: 0,
           takeaway: settings.packagingChargePaise,

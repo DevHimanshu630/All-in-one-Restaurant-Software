@@ -2,7 +2,7 @@
 
 import { Flame, History, Plus } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { RequirePermission } from "@/components/session/require-permission";
 import { useSession } from "@/components/session/session-provider";
@@ -12,12 +12,13 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/cn";
 import type { Channel } from "@/lib/menu";
 import { formatInr } from "@/lib/money";
-import { elapsed, getOrderSetup, listLiveOrders, type OrderSetup, type OrderSummary, orderNumber, orderPlace, STATUS_LABELS, STATUS_TONES } from "@/lib/orders";
+import { elapsed, getOrderSetup, listLiveOrders, type OrderSetup, type OrderSummary, orderNumber, orderPlace, STATUS_TONES, statusLabel } from "@/lib/orders";
+import { type LiveEvent, useOutletEvents } from "@/lib/live";
 import { CHANNEL_LABELS } from "@/lib/outlet-menu";
 import { NewOrderDialog } from "./new-order";
 
-/** How often the list asks the server what changed, so it stays right without a refresh. */
-const REFRESH_MS = 5000;
+/** Changes arrive live. The list still asks now and then, in case an update was lost on a poor network. */
+const REFRESH_MS = 30_000;
 
 function Board({ outletId, outletName }: { outletId: string; outletName: string }) {
   const [orders, setOrders] = useState<OrderSummary[]>();
@@ -26,6 +27,17 @@ function Board({ outletId, outletName }: { outletId: string; outletName: string 
   const [type, setType] = useState<Channel | "all">("all");
   const [creating, setCreating] = useState(false);
   const [, setTick] = useState(0);
+  const reload = useRef<() => void>(undefined);
+  const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useOutletEvents(
+    outletId,
+    useCallback((event: LiveEvent) => {
+      if (!["hello", "order", "kot", "bill", "payment", "refund"].includes(event.topic)) return;
+      // Several updates often come together: load once for all of them.
+      clearTimeout(pending.current);
+      pending.current = setTimeout(() => reload.current?.(), 150);
+    }, []),
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -42,6 +54,7 @@ function Board({ outletId, outletName }: { outletId: string; outletName: string 
         .catch(() => {
           if (!controller.signal.aborted) setFailed(true);
         });
+    reload.current = () => void load();
     void load();
     // Only while the screen is being looked at.
     const timer = setInterval(() => document.visibilityState === "visible" && void load(), REFRESH_MS);
@@ -58,7 +71,7 @@ function Board({ outletId, outletName }: { outletId: string; outletName: string 
   return (
     <>
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <PageHeader title="Orders" description={`Orders being served at ${outletName}. The list keeps itself up to date.`} />
+        <PageHeader title="Orders" description={`Orders being served at ${outletName}. The list updates by itself.`} />
         <div className="flex gap-2">
           <Link href="/orders/history" className="flex h-11 items-center gap-1.5 rounded-control border border-line bg-surface px-4 text-sm font-medium text-ink hover:bg-canvas focus-visible:outline-2 focus-visible:outline-brand">
             <History aria-hidden className="size-4 text-muted" />
@@ -102,7 +115,7 @@ function Board({ outletId, outletName }: { outletId: string; outletName: string 
             <li key={order.id}>
               <Link
                 href={`/orders/order?id=${order.id}`}
-                aria-label={`Order ${orderNumber(order)}, ${orderPlace(order)}, ${STATUS_LABELS[order.status]}`}
+                aria-label={`Order ${orderNumber(order)}, ${orderPlace(order)}, ${statusLabel(order)}`}
                 className={cn("flex h-full flex-col gap-3 rounded-card border bg-surface p-4 hover:border-brand/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand", order.priority === "urgent" ? "border-danger/50 ring-1 ring-danger/20" : "border-line")}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -118,7 +131,7 @@ function Board({ outletId, outletName }: { outletId: string; outletName: string 
                     </p>
                     <p className="truncate text-[15px] text-ink">{orderPlace(order)}</p>
                   </div>
-                  <Badge tone={STATUS_TONES[order.status]}>{STATUS_LABELS[order.status]}</Badge>
+                  <Badge tone={STATUS_TONES[order.status]}>{statusLabel(order)}</Badge>
                 </div>
                 <p className="text-sm text-muted">
                   {CHANNEL_LABELS[order.orderType]}

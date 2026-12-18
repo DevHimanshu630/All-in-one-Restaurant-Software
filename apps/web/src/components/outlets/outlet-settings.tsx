@@ -66,7 +66,9 @@ const toValues = (s: OutletSettings): Values => ({
 });
 
 // A charge that is not an amount becomes -1: it counts as a change, so Save is offered and says what is wrong.
-const fromValues = (v: Values): OutletSettings => ({
+// The kitchen's settings have their own screen (Outlet → Kitchen), so this form leaves them alone.
+const fromValues = (v: Values): OutletSettings =>
+  ({
   orderTypes: v.orderTypes,
   paymentMethods: v.paymentMethods,
   billPrefix: v.billPrefix.trim().toUpperCase(),
@@ -78,7 +80,7 @@ const fromValues = (v: Values): OutletSettings => ({
   printAfterPayment: v.printAfterPayment,
   packagingChargePaise: parseRupees(v.packagingCharge.trim() === "" ? "0" : v.packagingCharge) ?? -1,
   deliveryChargePaise: parseRupees(v.deliveryCharge.trim() === "" ? "0" : v.deliveryCharge) ?? -1,
-});
+  }) as OutletSettings;
 
 /** What is wrong with a charge typed into the form, or nothing. Empty means no charge. */
 const chargeProblem = (text: string) => {

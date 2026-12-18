@@ -10,7 +10,7 @@ Counter sales that need no order still start as a bill on the POS screen.
 |---|---|
 | `orders` | One order: outlet, number of the day, type, status, priority, table, guests, waiter, customer, delivery details, the bill made from it, links to merged or split orders. |
 | `order_items` | One line per item: a copy of the name, size, add-ons, price and GST when it was added, quantity, a note for the kitchen, whether it is cancelled, and the kitchen ticket that carried it. |
-| `kots`, `kot_items` | Kitchen tickets and what was on each. `kind` is `new` (make this) or `cancel` (stop making this). Never edited. |
+| `kots`, `kot_items` | Kitchen tickets and what was on each. `kind` is `new` (make this) or `cancel` (stop making this). See [kitchen.md](kitchen.md). |
 | `order_events` | The timeline of an order: every change, with who and when. |
 | `order_sequences` | The last order number given out, per outlet and business day. |
 | `dining_tables` | The tables of an outlet: name, seats, area, in use or not. |
@@ -44,7 +44,7 @@ Items wait on the order, marked "not sent", until **Send to kitchen** (`POST /or
 - An item not yet sent is changed or removed freely by anyone who takes orders.
 - The same thing asked for again, before sending, adds to the quantity; a different note is a different line.
 
-The kitchen screen that shows these tickets is the next epic (RMS-101).
+What the kitchen does with a ticket is in [kitchen.md](kitchen.md).
 
 ## Status
 
@@ -53,12 +53,14 @@ The kitchen screen that shows these tickets is the next epic (RMS-101).
 | Move | Rule |
 |---|---|
 | open → confirmed | By sending to the kitchen. |
-| confirmed → preparing → ready | By hand (later, by the kitchen screen). `confirmed` may go straight to `ready`. |
-| ready → served | Dine-in only. |
-| ready → completed | Takeaway and delivery only: handed over. |
+| confirmed → preparing → ready | By the kitchen screen, or by hand. `confirmed` may go straight to `ready`. |
+| ready → served | When the food has gone out. For takeaway and delivery the screens say "handed over" and "sent out". |
+| ready → completed | Takeaway and delivery only, when already paid: handed over and done. |
 | served → completed | |
-| ready / served → confirmed | When more items are sent: the kitchen has work again. |
+| ready / served → confirmed or preparing | When more items are sent: the kitchen has work again. |
 | → completed | Only when the bill is paid, or the order comes to nothing. |
+
+The order's status follows its kitchen tickets, and its tickets follow when the order is moved by hand: see [kitchen.md](kitchen.md).
 
 Any other move is refused (`409 STATUS_NOT_ALLOWED`). Every move is in `order_events`.
 
@@ -102,10 +104,10 @@ Both are for people who bill (`billing.use`), and both leave the kitchen alone: 
 
 **Merge** (`POST /orders/:id/merge`): the items of other orders move into this one.
 
-- The other orders are kept with status `merged` and point to this one (`merged_into`). Their tickets stay with them.
+- The other orders are kept with status `merged` and point to this one (`merged_into`). Their kitchen tickets move to this order, so the kitchen keeps cooking for the merged table.
 - All must be the same kind of order, at this outlet, still being served, with no issued bill.
 - Draft bills of the merged orders are cancelled; this order's draft bill is brought up to date. Discounts on a dropped draft are not carried over: they are given again on the merged bill.
-- The merged order is as far along as its least finished part (two orders, one ready and one in the kitchen, give one in the kitchen). Guests are added up.
+- The merged order's status follows its tickets (one table's food ready and the other's not started gives "being prepared"). Guests are added up.
 
 **Split** (`POST /orders/:id/split`): chosen items, or part of a quantity, move to a **new** order.
 
@@ -129,7 +131,7 @@ Both are for people who bill (`billing.use`), and both leave the kitchen alone: 
 
 ## Keeping screens up to date
 
-The Orders board and the Tables screen ask the server every 5 seconds, and an open order every 8 seconds, while the screen is visible. Push updates arrive with the kitchen screen (RMS-101).
+The Orders board, the Tables screen and an open order get live updates (see [kitchen.md](kitchen.md)), with a refresh every 30 seconds as a safety net.
 
 ## Screens
 

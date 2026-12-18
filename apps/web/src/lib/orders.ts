@@ -20,14 +20,20 @@ export interface OrderItem {
   kotNumber: number | null;
   amountPaise: number;
 }
+export type KotStatus = "new" | "accepted" | "preparing" | "ready" | "served" | "cancelled";
 export interface Kot {
   id: string;
+  /** 1, 2, 3… within the order. */
   number: number;
+  /** The ticket number of the day at the outlet, as the kitchen says it. */
+  dayNumber: number;
   kind: "new" | "cancel";
+  status: KotStatus;
+  printCount: number;
   reason: string | null;
   createdAt: string;
   createdByName: string;
-  items: { name: string; detail: string | null; note: string | null; quantity: number }[];
+  items: { id: string; name: string; detail: string | null; note: string | null; quantity: number; cancelledQuantity: number; status: KotStatus; station: string | null }[];
 }
 export interface OrderEvent {
   type: string;
@@ -137,6 +143,9 @@ export const billOrder = (id: string) => api<Order>(`/orders/${id}/bill`, { meth
 export interface OrderSetup {
   orderTypes: Channel[];
   waiters: { id: string; name: string }[];
+  /** Print a paper ticket for the kitchen when an order is sent. */
+  kotPrinting: boolean;
+  kitchenPaper: "58mm" | "80mm" | "a4";
 }
 export const getOrderSetup = (outletId: string, signal?: AbortSignal) => api<OrderSetup>(`/outlets/${outletId}/orders/setup`, { signal });
 
@@ -168,6 +177,11 @@ export const STATUS_TONES: Record<OrderStatus, "neutral" | "success" | "danger" 
   cancelled: "danger",
   merged: "neutral",
 };
+/** The words for an order's status. Food that leaves is "handed over" or "sent out", not "served". */
+export function statusLabel(order: Pick<OrderSummary, "status" | "orderType">): string {
+  if (order.status === "served" && order.orderType !== "dine_in") return order.orderType === "delivery" ? "Sent out" : "Handed over";
+  return STATUS_LABELS[order.status];
+}
 export const LIVE: OrderStatus[] = ["open", "confirmed", "preparing", "ready", "served"];
 
 /** The step a person can take next on an order, with the words for its button; nothing when there is none. */
@@ -180,7 +194,8 @@ export function nextStep(order: Pick<OrderSummary, "status" | "orderType" | "bil
       return { status: "ready", label: "Mark as ready" };
     case "ready":
       if (order.orderType === "dine_in") return { status: "served", label: "Mark as served" };
-      return paid ? { status: "completed", label: order.orderType === "delivery" ? "Mark as sent out" : "Mark as handed over" } : undefined;
+      // Paid for: handing it over finishes the order. Not paid yet: it is handed over, and stays open until it is paid.
+      return { status: paid ? "completed" : "served", label: order.orderType === "delivery" ? "Mark as sent out" : "Mark as handed over" };
     case "served":
       return paid ? { status: "completed", label: "Complete the order" } : undefined;
     default:
@@ -259,6 +274,16 @@ export function eventText(event: Pick<OrderEvent, "type" | "detail">): { title: 
       return { title: `Made by splitting order #${n(d.from)}`, detail: list(d.items) };
     case "cancelled":
       return { title: "Order cancelled", detail: s(d.reason) };
+    case "kitchen_accepted":
+      return { title: `Kitchen accepted ticket ${n(d.ticket)}`, detail: list(d.items) };
+    case "kitchen_preparing":
+      return { title: `Kitchen started ticket ${n(d.ticket)}`, detail: list(d.items) };
+    case "kitchen_ready":
+      return { title: `Ready in the kitchen · ticket ${n(d.ticket)}`, detail: list(d.items) };
+    case "kitchen_reopen":
+      return { title: `Not ready after all · ticket ${n(d.ticket)}`, detail: list(d.items) };
+    case "kitchen_served":
+      return { title: `Served · ticket ${n(d.ticket)}`, detail: list(d.items) };
     default:
       return { title: event.type };
   }

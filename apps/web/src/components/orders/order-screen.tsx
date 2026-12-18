@@ -1,11 +1,12 @@
 "use client";
 
-import { ArrowLeft, Ban, Banknote, ChefHat, Flame, Merge, Minus, Plus, Search, ShoppingBag, Split, StickyNote, Trash2, X } from "lucide-react";
+import { ArrowLeft, Ban, Banknote, ChefHat, Flame, Merge, Minus, Plus, Printer, Search, ShoppingBag, Split, StickyNote, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FoodMark } from "@/components/menu/food-mark";
 import { ReasonDialog } from "@/components/pos/bill-dialogs";
+import { usePrint } from "@/components/pos/bill-print";
 import { type Chosen, ItemChooser } from "@/components/pos/item-chooser";
 import { ItemCard } from "@/components/pos/pos-page";
 import { RequirePermission } from "@/components/session/require-permission";
@@ -22,6 +23,8 @@ import { can, readFormError } from "@/lib/auth";
 import { needsChoices, searchItems } from "@/lib/bills";
 import { whenText } from "@/lib/cash-register";
 import { cn } from "@/lib/cn";
+import { getTicket, KOT_STATUS_LABELS, KOT_STATUS_TONES, recordTicketPrint, servedWord, ticketAction } from "@/lib/kitchen";
+import { type LiveEvent, useOutletEvents } from "@/lib/live";
 import { formatInr } from "@/lib/money";
 import {
   addOrderItems,
@@ -44,8 +47,7 @@ import {
   orderNumber,
   orderPlace,
   removeOrderItem,
-  STATUS_LABELS,
-  STATUS_TONES,
+  STATUS_TONES, statusLabel,
   sendOrder,
   setOrderPriority,
   setOrderStatus,
@@ -60,7 +62,8 @@ import { CustomerSearch } from "./new-order";
 
 const CANCEL_REASONS = ["Guests left", "Taken by mistake", "Duplicate order", "Kitchen cannot make it"];
 const ITEM_REASONS = ["Guest changed mind", "Wrong item", "Not available", "Complaint"];
-const REFRESH_MS = 8000;
+/** Changes arrive live; this is the fallback for an update lost on a poor network. */
+const REFRESH_MS = 30_000;
 /** Tells the page that the address now names another order. */
 const ORDER_CHANGED = "rms:order-changed";
 
@@ -293,6 +296,39 @@ function OrderScreen({ orderId }: { orderId: string }) {
   const current = useRef<Order | undefined>(undefined);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const busy = useRef(0);
+  const refresh = useRef<() => void>(undefined);
+  const { print, host } = usePrint();
+  const [serving, setServing] = useState<string>();
+  const kitchenSetup = useRef<OrderSetup | undefined>(undefined);
+  const outletName = useRef("");
+  useEffect(() => {
+    kitchenSetup.current = setup;
+    outletName.current = session.outlets.find((outlet) => outlet.id === order?.outletId)?.name ?? session.tenant.name;
+  });
+
+  // Live: the kitchen marks food ready, a cashier takes the payment, another waiter adds an item.
+  useOutletEvents(
+    order?.outletId,
+    useCallback(
+      (event: LiveEvent) => {
+        if (event.topic === "hello" || event.orderId === orderId || (event.topic !== "order" && event.topic !== "kot")) refresh.current?.();
+      },
+      [orderId],
+    ),
+  );
+
+  /** Prints a kitchen ticket on paper; a second copy says it is a duplicate. */
+  const printTicket = useCallback(
+    async (kotId: string) => {
+      try {
+        const [ticket, counted] = await Promise.all([getTicket(kotId), recordTicketPrint(kotId)]);
+        print({ kind: "kot", ticket, paper: kitchenSetup.current?.kitchenPaper ?? "80mm", duplicate: counted.duplicate, outletName: outletName.current });
+      } catch {
+        setNotice("The kitchen ticket could not be printed. The kitchen screen still shows it.");
+      }
+    },
+    [print],
+  );
 
   const setOrder = useCallback((next: Order) => {
     current.current = next;
@@ -319,12 +355,14 @@ function OrderScreen({ orderId }: { orderId: string }) {
         setProblem(error instanceof ApiError && [400, 403, 404].includes(error.status) ? "This order does not exist, or it belongs to an outlet you do not work at." : "The order could not be loaded. Please reload the page.");
       });
     // The kitchen, the cashier or another waiter may change the order: keep it fresh while nothing is being typed.
-    const timer = setInterval(() => {
-      if (document.visibilityState !== "visible" || busy.current > 0 || document.querySelector("dialog[open]")) return;
+    const refreshNow = () => {
+      if (busy.current > 0 || document.querySelector("dialog[open]")) return;
       getOrder(orderId, controller.signal)
         .then((fresh) => busy.current === 0 && setOrder(fresh))
         .catch(() => undefined);
-    }, REFRESH_MS);
+    };
+    refresh.current = refreshNow;
+    const timer = setInterval(() => document.visibilityState === "visible" && refreshNow(), REFRESH_MS);
     return () => {
       clearInterval(timer);
       controller.abort();
@@ -339,8 +377,15 @@ function OrderScreen({ orderId }: { orderId: string }) {
       const result = chain.current.then(async () => {
         try {
           if (!current.current) return undefined;
-          setOrder(await work(current.current));
+          const before = new Set(current.current.kots.map((kot) => kot.id));
+          const next = await work(current.current);
+          setOrder(next);
           setNotice(undefined);
+          // A ticket this change made goes to the kitchen printer, when the outlet prints them.
+          if (kitchenSetup.current?.kotPrinting && next.id === current.current.id) {
+            const made = next.kots.filter((kot) => !before.has(kot.id));
+            if (made.length > 0) void printTicket(made[made.length - 1].id);
+          }
           return undefined;
         } catch (error) {
           if (!quiet) setNotice(errorText(error));
@@ -358,7 +403,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
       chain.current = result;
       return result;
     },
-    [orderId, setOrder],
+    [orderId, setOrder, printTicket],
   );
 
   const counts = useMemo(() => {
@@ -445,7 +490,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
         </div>
         {!live ? (
           <div className="px-4 py-10 text-center lg:px-6">
-            <p className="font-medium text-ink">This order is {STATUS_LABELS[order.status].toLowerCase()}</p>
+            <p className="font-medium text-ink">This order is {statusLabel(order).toLowerCase()}</p>
             <p className="mt-1 text-sm text-muted">
               {order.status === "cancelled" ? `Cancelled ${order.cancelledAt ? whenText(order.cancelledAt) : ""} by ${order.cancelledByName ?? ""}. Reason: ${order.cancelReason ?? ""}` : order.mergedInto ? `Its items are on order #${order.mergedInto.number}.` : "Nothing more can be added to it."}
             </p>
@@ -542,7 +587,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
                 </h2>
                 {pending > 0 && <span role="status" aria-label="Saving" className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-brand border-r-transparent" />}
               </div>
-              <Badge tone={STATUS_TONES[order.status]}>{STATUS_LABELS[order.status]}</Badge>
+              <Badge tone={STATUS_TONES[order.status]}>{statusLabel(order)}</Badge>
             </div>
             <p className="text-sm text-muted">{subtitle}</p>
             {order.deliveryAddress && (
@@ -623,6 +668,51 @@ function OrderScreen({ orderId }: { orderId: string }) {
                     {sent.map((item) => (
                       <ItemRow key={item.id} item={item} live={editable} onQuantity={(q) => changeQuantity(item, q)} onRemove={() => remove(item)} onNote={() => undefined} />
                     ))}
+                  </ul>
+                  <ul aria-label="Kitchen tickets" className="divide-y divide-line border-t border-line bg-canvas/40">
+                    {order.kots
+                      .filter((kot) => kot.kind === "new")
+                      .map((kot) => {
+                        const ready = kot.items.filter((item) => item.status === "ready");
+                        const word = servedWord(order.orderType);
+                        return (
+                          <li key={kot.id} className="px-4 py-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="flex min-w-0 items-center gap-2 text-sm font-medium text-ink">
+                                KOT #{kot.dayNumber}
+                                <Badge tone={KOT_STATUS_TONES[kot.status]}>{kot.status === "served" ? word : KOT_STATUS_LABELS[kot.status]}</Badge>
+                              </p>
+                              <button type="button" onClick={() => void printTicket(kot.id)} aria-label={`Print kitchen ticket ${kot.dayNumber}`} title={kot.printCount > 0 ? "Print a duplicate" : "Print"} className="flex size-9 shrink-0 items-center justify-center rounded-control text-muted hover:bg-canvas hover:text-ink focus-visible:outline-2 focus-visible:outline-brand">
+                                <Printer aria-hidden className="size-4" />
+                              </button>
+                            </div>
+                            <p className="mt-0.5 text-xs text-muted">
+                              {kot.items
+                                .filter((item) => item.status !== "cancelled")
+                                .map((item) => `${item.quantity - item.cancelledQuantity} × ${item.name}${kot.status === "preparing" || (kot.status === "ready" && item.status === "served") ? ` (${(item.status === "served" ? word : KOT_STATUS_LABELS[item.status]).toLowerCase()})` : ""}`)
+                                .join(", ")}
+                            </p>
+                            {ready.length > 0 && live && (
+                              <Button
+                                size="sm"
+                                className="mt-2 w-full bg-success hover:bg-success hover:opacity-90"
+                                loading={serving === kot.id}
+                                onClick={() => {
+                                  setServing(kot.id);
+                                  void ticketAction(kot.id, "serve")
+                                    .catch((error) => setNotice(errorText(error)))
+                                    .then(() => getOrder(orderId))
+                                    .then(setOrder)
+                                    .catch(() => undefined)
+                                    .finally(() => setServing(undefined));
+                                }}
+                              >
+                                Ready · mark {ready.reduce((n, item) => n + item.quantity - item.cancelledQuantity, 0)} {word.toLowerCase()}
+                              </Button>
+                            )}
+                          </li>
+                        );
+                      })}
                   </ul>
                 </section>
               )}
@@ -731,6 +821,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
         </div>
       )}
 
+      {host}
       {asking?.kind === "choose" && (
         <ItemChooser
           item={asking.item}

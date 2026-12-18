@@ -14,6 +14,71 @@ export interface LiveEvent {
 /** How long to wait before trying again when the connection was refused outright. */
 const RETRY_MS = 5000;
 
+interface Channel {
+  source?: EventSource;
+  timer?: ReturnType<typeof setTimeout>;
+  connected: boolean;
+  listeners: Set<(event: LiveEvent) => void>;
+  status: Set<(connected: boolean) => void>;
+}
+
+/**
+ * One connection per outlet for the whole page, however many parts of the
+ * screen listen. A browser allows only a handful of connections to one
+ * server, so each listener opening its own would starve ordinary requests.
+ */
+const channels = new Map<string, Channel>();
+
+function connect(outletId: string, channel: Channel): void {
+  const setConnected = (connected: boolean) => {
+    channel.connected = connected;
+    for (const tell of channel.status) tell(connected);
+  };
+  const source = new EventSource(`${env.NEXT_PUBLIC_API_URL}${API_PREFIX}/outlets/${outletId}/stream`, { withCredentials: true });
+  channel.source = source;
+  source.addEventListener("hello", () => {
+    setConnected(true);
+    for (const listener of channel.listeners) listener({ topic: "hello", action: "connected" });
+  });
+  source.addEventListener("change", (message) => {
+    let event: LiveEvent;
+    try {
+      event = JSON.parse((message as MessageEvent<string>).data) as LiveEvent;
+    } catch {
+      // A message that cannot be read is skipped; the next one, or the fallback refresh, catches up.
+      return;
+    }
+    for (const listener of channel.listeners) listener(event);
+  });
+  source.onerror = () => {
+    setConnected(false);
+    // The browser retries a dropped connection by itself. One that was refused stays closed, so try again later.
+    if (source.readyState === EventSource.CLOSED && channels.get(outletId) === channel) {
+      source.close();
+      channel.timer = setTimeout(() => connect(outletId, channel), RETRY_MS);
+    }
+  };
+}
+
+// A page that is being left (or kept aside by the browser for the Back
+// button) must give its connection up, or the few connections a browser
+// allows to one server fill with streams nobody reads. It reconnects, and
+// loads what it missed, if the person comes back to it.
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => {
+    for (const channel of channels.values()) {
+      clearTimeout(channel.timer);
+      channel.source?.close();
+      channel.source = undefined;
+      channel.connected = false;
+    }
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    for (const [outletId, channel] of channels) if (!channel.source) connect(outletId, channel);
+  });
+}
+
 /**
  * Listens to the live updates of an outlet. `onEvent` is called for every
  * change, and with `{ topic: "hello" }` each time the connection opens, so a
@@ -29,37 +94,35 @@ export function useOutletEvents(outletId: string | undefined, onEvent: (event: L
 
   useEffect(() => {
     if (!outletId || typeof EventSource === "undefined") return;
-    let source: EventSource | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let closed = false;
-    const open = () => {
-      source = new EventSource(`${env.NEXT_PUBLIC_API_URL}${API_PREFIX}/outlets/${outletId}/stream`, { withCredentials: true });
-      source.addEventListener("hello", () => {
+    let channel = channels.get(outletId);
+    const fresh = !channel;
+    if (!channel) {
+      channel = { connected: false, listeners: new Set(), status: new Set() };
+      channels.set(outletId, channel);
+    }
+    const joined = channel;
+    const listener = (event: LiveEvent) => handler.current(event);
+    joined.listeners.add(listener);
+    joined.status.add(setConnected);
+    let late: ReturnType<typeof setTimeout> | undefined;
+    if (fresh) connect(outletId, joined);
+    else if (joined.connected) {
+      // The connection was already open: this listener still needs its first load.
+      late = setTimeout(() => {
         setConnected(true);
-        handler.current({ topic: "hello", action: "connected" });
-      });
-      source.addEventListener("change", (message) => {
-        try {
-          handler.current(JSON.parse((message as MessageEvent<string>).data) as LiveEvent);
-        } catch {
-          // A message that cannot be read is skipped; the next one, or the fallback refresh, catches up.
-        }
-      });
-      source.onerror = () => {
-        setConnected(false);
-        // The browser retries a dropped connection by itself. One that was refused stays closed, so try again later.
-        if (source?.readyState === EventSource.CLOSED && !closed) {
-          source.close();
-          timer = setTimeout(open, RETRY_MS);
-        }
-      };
-    };
-    open();
+        listener({ topic: "hello", action: "connected" });
+      }, 0);
+    }
     return () => {
-      closed = true;
-      clearTimeout(timer);
-      source?.close();
+      clearTimeout(late);
+      joined.listeners.delete(listener);
+      joined.status.delete(setConnected);
       setConnected(false);
+      if (joined.listeners.size === 0) {
+        clearTimeout(joined.timer);
+        joined.source?.close();
+        channels.delete(outletId);
+      }
     };
   }, [outletId]);
 
