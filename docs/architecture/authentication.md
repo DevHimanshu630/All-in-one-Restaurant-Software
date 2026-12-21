@@ -4,7 +4,7 @@ How people sign up, sign in and stay signed in. Jira: RMS-16, RMS-17, RMS-18.
 
 ## Accounts
 
-- A user belongs to exactly one restaurant (tenant) and has one role: owner, manager, cashier, waiter or kitchen.
+- A user belongs to exactly one restaurant (tenant) and has one role: owner, manager, cashier, waiter, kitchen or storekeeper.
 - An email address and a mobile number can each be used by one account on the whole platform. That lets sign-in find the user before it knows the restaurant.
 - Emails are stored in lower case. Mobile numbers are stored as `+91XXXXXXXXXX`, however they were typed.
 - Sign-up creates the restaurant and its owner in one database transaction. If any step fails, nothing is created.
@@ -72,7 +72,7 @@ Staff without an email address cannot use "Forgot password?". Their owner or man
 - Staff do not sign up. An owner or manager adds them on the Staff screen with a name, a role, and a mobile number or email.
 - The API returns a temporary password once (12 characters, no look-alike letters). It is never stored in readable form and cannot be shown again; a new one can be issued.
 - At first sign-in the person must choose their own password. Until then every endpoint except "who am I", change password and sign out returns 403 `PASSWORD_CHANGE_REQUIRED`.
-- Roles are fixed: owner, manager, cashier, waiter, kitchen. Each role has a built-in list of permissions in `apps/api/src/auth/permissions.ts`.
+- Roles are fixed: owner, manager, cashier, waiter, kitchen, storekeeper. Each role has a built-in list of permissions in `apps/api/src/auth/permissions.ts`.
 - An **owner can change what a role may do** in their restaurant (Staff → Roles and permissions; `GET /roles`, `PUT` and `DELETE /roles/:role/permissions`). The change is kept in `role_permissions` (one row per restaurant and role; no row means the built-in list) and never affects another restaurant.
   - The owner role always has everything and cannot be changed, so an owner cannot lock themselves out.
   - Managing the business and the subscription stay with the owner and cannot be given to another role.
