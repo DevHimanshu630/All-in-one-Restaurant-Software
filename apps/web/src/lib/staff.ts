@@ -33,6 +33,7 @@ export const ROLES: { value: Role; label: string; description: string }[] = [
   { value: "cashier", label: "Cashier", description: "Billing and orders at the counter." },
   { value: "waiter", label: "Waiter", description: "Takes and updates orders." },
   { value: "kitchen", label: "Kitchen", description: "The kitchen screen only." },
+  { value: "storekeeper", label: "Storekeeper", description: "Stock only: purchases, counts, wastage and transfers." },
 ];
 
 export const listStaff = (

@@ -20,8 +20,8 @@ export interface NavItem {
   icon: NavIcon;
   /** Leave out until the screen exists; the item then shows as "Soon". */
   href?: string;
-  /** Hidden from users whose role lacks this permission. */
-  permission?: string;
+  /** Hidden from users whose role has none of these permissions. */
+  permission?: string | string[];
 }
 
 /** Sidebar of the restaurant (tenant) area. Add `href` as each module ships. */
@@ -34,7 +34,8 @@ export const TENANT_NAV: NavItem[] = [
   { label: "Menu", icon: "menu", href: "/menu", permission: "menu.manage" },
   // What has run out today, at the outlet the person is working at.
   { label: "Availability", icon: "availability", href: "/availability", permission: "menu.availability" },
-  { label: "Inventory", icon: "inventory", permission: "restaurant.manage" },
+  // The kitchen gets in to record wastage; everyone else to see the stock.
+  { label: "Inventory", icon: "inventory", href: "/inventory", permission: ["inventory.view", "inventory.wastage"] },
   { label: "Reports", icon: "reports", permission: "reports.view" },
   { label: "Outlets", icon: "restaurants", href: "/outlets", permission: "restaurant.manage" },
   { label: "Staff", icon: "staff", href: "/staff", permission: "staff.manage" },

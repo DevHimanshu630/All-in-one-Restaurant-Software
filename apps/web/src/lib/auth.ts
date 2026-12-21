@@ -1,7 +1,7 @@
 import { api } from "./api";
 import { ApiError } from "./api-client";
 
-export type Role = "owner" | "manager" | "cashier" | "waiter" | "kitchen";
+export type Role = "owner" | "manager" | "cashier" | "waiter" | "kitchen" | "storekeeper";
 
 export interface SessionOutlet {
   id: string;
@@ -45,6 +45,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   cashier: "Cashier",
   waiter: "Waiter",
   kitchen: "Kitchen",
+  storekeeper: "Storekeeper",
 };
 
 export const signup = (input: SignupInput) =>
@@ -86,9 +87,11 @@ export function homePath(session: Session): string {
   // A new owner is taken through setup first; they can leave it and come back.
   if (session.user.role === "owner" && !session.onboardingComplete) return "/setup";
   if (can(session, "dashboard.view")) return "/dashboard";
-  // A waiter's work is the orders and a cook's is the kitchen screen; anyone else without a dashboard gets a welcome page.
+  // A waiter's work is the orders and a cook's is the kitchen screen.
   if (can(session, "orders.manage")) return "/orders";
-  return can(session, "kitchen.use") ? "/kitchen" : "/welcome";
+  if (can(session, "kitchen.use")) return "/kitchen";
+  // A storekeeper works in the store.
+  return can(session, "inventory.view") ? "/inventory" : "/welcome";
 }
 
 /** The signed-in user, or null when nobody is signed in. */

@@ -8,6 +8,7 @@ import { EmailVerificationBanner } from "./email-verification-banner";
 import { NoOutletBanner, OutletSwitcher } from "./outlet-switcher";
 import { ReadyAlerts } from "./ready-alerts";
 import { SessionProvider, useSession } from "./session-provider";
+import { StockAlerts } from "./stock-alerts";
 import { UserMenu } from "./user-menu";
 
 function Shell({ children }: { children: ReactNode }) {
@@ -16,7 +17,7 @@ function Shell({ children }: { children: ReactNode }) {
     <AppShell
       title="RMS"
       navItems={TENANT_NAV.filter(
-        (item) => !item.permission || can(session, item.permission),
+        (item) => !item.permission || [item.permission].flat().some((permission) => can(session, permission)),
       )}
       topBarStart={
         <>
@@ -27,6 +28,7 @@ function Shell({ children }: { children: ReactNode }) {
       }
       topBarEnd={
         <>
+          <StockAlerts />
           <ReadyAlerts />
           <UserMenu />
         </>
