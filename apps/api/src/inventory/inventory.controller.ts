@@ -131,6 +131,17 @@ export class InventoryController {
     private readonly stock: StockService,
   ) {}
 
+  @Get('outlets')
+  @RequirePermission('inventory.view', 'inventory.manage')
+  @ApiOperation({
+    summary: 'Outlets a transfer can be sent to',
+    description:
+      'The names of every open outlet of the restaurant, including ones the person does not work at.',
+  })
+  outlets() {
+    return this.catalog.outlets();
+  }
+
   // --- Categories -----------------------------------------------------------
 
   @Get('categories')

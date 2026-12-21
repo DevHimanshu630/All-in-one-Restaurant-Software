@@ -15,10 +15,12 @@ import type {
 } from '../database/types.js';
 import { OutletAccessService } from '../outlets/outlet-access.service.js';
 import { seesCosts } from './documents.service.js';
+import { CatalogService } from './catalog.service.js';
 import type {
   CountLinesInput,
   CreateCountInput,
   PageQuery,
+  UnitOption,
 } from './inventory.schemas.js';
 import { LedgerService } from './ledger.service.js';
 import { add, milli, negate, qty, qtyOrNull, valuePaise } from './quantity.js';
@@ -31,6 +33,10 @@ export interface CountLine {
   itemCode: string;
   categoryName: string;
   baseUnit: BaseUnit;
+  /** The units the count of this item can be entered in. */
+  units: UnitOption[];
+  /** The unit to offer: the one last used, else the item's usual unit. */
+  unit: string;
   /** What was counted, in the base unit. `null` until someone counts it. */
   countedQuantity: number | null;
   enteredQuantity: number | null;
@@ -79,6 +85,7 @@ export class CountsService {
     private readonly tenantDb: TenantDbService,
     private readonly outletAccess: OutletAccessService,
     private readonly ledger: LedgerService,
+    private readonly catalog: CatalogService,
   ) {}
 
   async list(
@@ -570,8 +577,25 @@ export class CountsService {
       .orderBy(sql`lower(g.name)`)
       .orderBy(sql`lower(i.name)`)
       .execute();
+    const items = withLines
+      ? await this.catalog.present(
+          trx,
+          await trx
+            .selectFrom('inventory_items')
+            .selectAll()
+            .where(
+              'id',
+              'in',
+              rows.map((line) => line.item_id),
+            )
+            .execute(),
+        )
+      : [];
+    const unitsOf = new Map(items.map((item) => [item.id, item]));
     let total = 0;
     const lines: CountLine[] = rows.map((line) => {
+      const item = unitsOf.get(line.item_id);
+      const units = item?.units ?? [];
       const variance =
         showsSystem &&
         line.counted_quantity !== null &&
@@ -589,6 +613,11 @@ export class CountsService {
         itemCode: line.code,
         categoryName: line.category_name,
         baseUnit: line.base_unit,
+        units,
+        unit:
+          units.find((unit) => unit.label === line.entered_unit)?.value ??
+          item?.purchaseUnit?.value ??
+          line.base_unit,
         countedQuantity: qtyOrNull(line.counted_quantity),
         enteredQuantity: qtyOrNull(line.entered_quantity),
         enteredUnit: line.entered_unit,

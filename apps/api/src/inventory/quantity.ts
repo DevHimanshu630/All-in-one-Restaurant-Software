@@ -14,6 +14,8 @@ export const COST_PLACES = 6;
 
 export interface StandardUnit {
   code: string;
+  /** How it is written beside a number. */
+  label: string;
   name: string;
   group: 'weight' | 'volume' | 'count';
   base: BaseUnit;
@@ -22,11 +24,47 @@ export interface StandardUnit {
 }
 
 export const STANDARD_UNITS: readonly StandardUnit[] = [
-  { code: 'g', name: 'Gram', group: 'weight', base: 'g', factor: 1 },
-  { code: 'kg', name: 'Kilogram', group: 'weight', base: 'g', factor: 1000 },
-  { code: 'ml', name: 'Millilitre', group: 'volume', base: 'ml', factor: 1 },
-  { code: 'l', name: 'Litre', group: 'volume', base: 'ml', factor: 1000 },
-  { code: 'pc', name: 'Piece', group: 'count', base: 'pc', factor: 1 },
+  {
+    code: 'g',
+    label: 'g',
+    name: 'Gram',
+    group: 'weight',
+    base: 'g',
+    factor: 1,
+  },
+  {
+    code: 'kg',
+    label: 'kg',
+    name: 'Kilogram',
+    group: 'weight',
+    base: 'g',
+    factor: 1000,
+  },
+  {
+    code: 'ml',
+    label: 'ml',
+    name: 'Millilitre',
+    group: 'volume',
+    base: 'ml',
+    factor: 1,
+  },
+  // A capital L: a small one is read as the digit 1.
+  {
+    code: 'l',
+    label: 'L',
+    name: 'Litre',
+    group: 'volume',
+    base: 'ml',
+    factor: 1000,
+  },
+  {
+    code: 'pc',
+    label: 'pc',
+    name: 'Piece',
+    group: 'count',
+    base: 'pc',
+    factor: 1,
+  },
 ];
 
 /** The unit a cost is quoted in: nobody prices rice by the gram. */
@@ -37,7 +75,7 @@ export const COST_UNIT: Record<BaseUnit, { code: string; factor: number }> = {
 };
 
 export const standardUnit = (code: string): StandardUnit | undefined =>
-  STANDARD_UNITS.find((unit) => unit.code === code);
+  STANDARD_UNITS.find((unit) => unit.code === code.toLowerCase());
 
 /** A decimal as a whole number of 10^-places. Rounds half away from zero. */
 export function scaled(value: string | number, places: number): bigint {

@@ -720,7 +720,7 @@ describe('Inventory (e2e)', () => {
       expect(res.body.lines[0]).toMatchObject({
         quantity: 5000,
         enteredQuantity: 5,
-        enteredUnit: 'l',
+        enteredUnit: 'L',
         amountPaise: 300000,
         taxPaise: 36000,
       });

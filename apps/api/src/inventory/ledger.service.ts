@@ -138,23 +138,25 @@ export class LedgerService {
       if (standard.base !== item.base_unit) {
         throw fieldError(
           field,
-          `${item.name} is kept in ${item.base_unit}, so it cannot be measured in ${standard.code}.`,
+          `${item.name} is kept in ${item.base_unit}, so it cannot be measured in ${standard.label}.`,
         );
       }
       return {
-        label: standard.code,
+        label: standard.label,
         factor: String(standard.factor),
         packUnitId: null,
       };
     }
+    // A pack by its id, or by its name as it is written in an import file.
+    const packs = trx
+      .selectFrom('inventory_pack_units')
+      .selectAll()
+      .where('item_id', '=', item.id);
     const pack: PackRow | undefined = /^[0-9a-f-]{36}$/i.test(unit)
-      ? await trx
-          .selectFrom('inventory_pack_units')
-          .selectAll()
-          .where('id', '=', unit)
-          .where('item_id', '=', item.id)
-          .executeTakeFirst()
-      : undefined;
+      ? await packs.where('id', '=', unit).executeTakeFirst()
+      : await packs
+          .where(sql`lower(name)`, '=', unit.trim().toLowerCase())
+          .executeTakeFirst();
     if (!pack) throw fieldError(field, 'Choose a unit of this item.');
     if (pack.status !== 'active') {
       throw fieldError(field, `The pack "${pack.name}" is switched off.`);

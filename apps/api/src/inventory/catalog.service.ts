@@ -59,6 +59,18 @@ export class CatalogService {
     private readonly ledger: LedgerService,
   ) {}
 
+  /** Every open outlet of the restaurant: where a transfer can be sent. */
+  outlets(): Promise<{ id: string; name: string }[]> {
+    return this.tenantDb.run((trx) =>
+      trx
+        .selectFrom('outlets')
+        .select(['id', 'name'])
+        .where('status', '=', 'active')
+        .orderBy('name')
+        .execute(),
+    );
+  }
+
   // --- Categories -----------------------------------------------------------
 
   categories(): Promise<Category[]> {
@@ -445,7 +457,7 @@ export class CatalogService {
           );
           purchase = unit.packUnitId
             ? { unit: null, pack: unit.packUnitId }
-            : { unit: unit.label, pack: null };
+            : { unit: standardUnit(wanted)?.code ?? null, pack: null };
         }
       }
       await this.uniqueItem(() =>
@@ -841,7 +853,7 @@ export class CatalogService {
       const units: UnitOption[] = [
         ...unitsOf(row.base_unit).map((unit) => ({
           value: unit.code,
-          label: unit.code,
+          label: unit.label,
           factor: unit.factor,
         })),
         ...packUnits
