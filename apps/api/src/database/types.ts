@@ -41,7 +41,8 @@ export interface TenantsTable {
   updated_at: Timestamp;
 }
 
-export type UserRole = 'owner' | 'manager' | 'cashier' | 'waiter' | 'kitchen';
+export type UserRole =
+  'owner' | 'manager' | 'cashier' | 'waiter' | 'kitchen' | 'storekeeper';
 export type UserStatus = 'active' | 'deactivated';
 
 export interface UsersTable {
@@ -698,6 +699,354 @@ export interface OrderEventsTable {
 }
 
 /** Every table the API can query. Add a table here when a migration creates it. */
+// --- Inventory --------------------------------------------------------------
+
+/** A quantity or cost: exact decimal, read as text. */
+type Numeric = ColumnType<string, string | number, string | number>;
+type NullableNumeric = ColumnType<
+  string | null,
+  string | number | null | undefined,
+  string | number | null
+>;
+/** A calendar date, read as `YYYY-MM-DD`. */
+type DateText = ColumnType<string, string, string>;
+type NullableDateText = ColumnType<
+  string | null,
+  string | null | undefined,
+  string | null
+>;
+/** A whole number too large for a 32-bit integer (money in paise). */
+type BigIntColumn = ColumnType<string, string | number, string | number>;
+/** The same, filled in by the database when left out. */
+type BigIntDefault = ColumnType<
+  string,
+  string | number | undefined,
+  string | number
+>;
+
+export type ActiveStatus = 'active' | 'inactive';
+export type BaseUnit = 'g' | 'ml' | 'pc';
+export type InventoryItemType =
+  'raw' | 'semi_finished' | 'finished' | 'packaging' | 'other';
+export type MovementType =
+  | 'opening'
+  | 'purchase'
+  | 'sale'
+  | 'wastage'
+  | 'adjustment'
+  | 'transfer_out'
+  | 'transfer_in'
+  | 'count';
+
+export interface InventoryCategoriesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  name: string;
+  parent_id: string | null;
+  status: Generated<ActiveStatus>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface InventoryItemsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  name: string;
+  code: string;
+  category_id: string;
+  item_type: Generated<InventoryItemType>;
+  base_unit: BaseUnit;
+  purchase_unit: string | null;
+  purchase_pack_id: string | null;
+  track_batches: Generated<boolean>;
+  track_expiry: Generated<boolean>;
+  status: Generated<ActiveStatus>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface InventoryPackUnitsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  item_id: string;
+  name: string;
+  factor: Numeric;
+  status: Generated<ActiveStatus>;
+  created_at: Timestamp;
+}
+
+export interface StockBalancesTable {
+  tenant_id: string;
+  outlet_id: string;
+  item_id: string;
+  quantity: Generated<string>;
+  avg_cost: Generated<string>;
+  min_level: NullableNumeric;
+  reorder_quantity: NullableNumeric;
+  updated_at: Timestamp;
+}
+
+export interface InventoryBatchesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  item_id: string;
+  batch_number: string;
+  received_on: DateText;
+  expiry_on: NullableDateText;
+  manufactured_on: NullableDateText;
+  quantity: Generated<string>;
+  unit_cost: Generated<string>;
+  source_type: string;
+  source_id: string;
+  created_at: Timestamp;
+}
+
+export interface StockMovementsTable {
+  id: Generated<string>;
+  seq: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  item_id: string;
+  batch_id: string | null;
+  type: MovementType;
+  quantity: Numeric;
+  unit_cost: Numeric;
+  value_paise: BigIntDefault;
+  balance_after: Numeric;
+  avg_cost_after: Numeric;
+  source_type: string;
+  source_id: string;
+  source_line_id: string | null;
+  source_ref: string | null;
+  reverses_id: string | null;
+  entered_quantity: NullableNumeric;
+  entered_unit: string | null;
+  pack_unit_id: string | null;
+  reason: string | null;
+  note: string | null;
+  business_date: DateText;
+  created_by: string | null;
+  created_at: Timestamp;
+}
+
+export interface StockAlertsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  item_id: string;
+  status: Generated<'open' | 'resolved'>;
+  quantity: Numeric;
+  min_level: Numeric;
+  opened_at: Timestamp;
+  resolved_at: NullableTimestamp;
+}
+
+export interface InventorySequencesTable {
+  tenant_id: string;
+  outlet_id: string;
+  kind: string;
+  last_number: number;
+}
+
+export interface WastageReasonsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  name: string;
+  system_key: string | null;
+  status: Generated<ActiveStatus>;
+  created_at: Timestamp;
+}
+
+export interface StockOpeningsTable {
+  outlet_id: string;
+  tenant_id: string;
+  finalised_at: NullableTimestamp;
+  finalised_by: string | null;
+}
+
+export interface StockOpeningLinesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  item_id: string;
+  quantity: Numeric;
+  entered_quantity: Numeric;
+  entered_unit: string;
+  unit_cost: Numeric;
+  batch_id: string | null;
+  status: Generated<'active' | 'removed'>;
+  created_by: string | null;
+  created_at: Timestamp;
+  removed_by: string | null;
+  removed_at: NullableTimestamp;
+}
+
+export interface PurchasesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  number: number;
+  supplier_name: string | null;
+  supplier_gstin: string | null;
+  bill_number: string | null;
+  bill_date: DateText;
+  subtotal_paise: BigIntDefault;
+  tax_paise: BigIntDefault;
+  total_paise: BigIntDefault;
+  status: Generated<'posted' | 'cancelled'>;
+  note: string | null;
+  created_by: string | null;
+  created_at: Timestamp;
+  cancelled_by: string | null;
+  cancelled_at: NullableTimestamp;
+  cancel_reason: string | null;
+}
+
+export interface PurchaseLinesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  purchase_id: string;
+  item_id: string;
+  position: number;
+  quantity: Numeric;
+  entered_quantity: Numeric;
+  entered_unit: string;
+  pack_unit_id: string | null;
+  price_paise: BigIntColumn;
+  amount_paise: BigIntColumn;
+  gst_rate: Numeric;
+  tax_paise: BigIntDefault;
+  batch_id: string | null;
+}
+
+export interface InventoryPriceHistoryTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  item_id: string;
+  purchase_id: string | null;
+  unit_cost: Numeric;
+  price_paise: BigIntColumn;
+  unit: string;
+  supplier_name: string | null;
+  created_at: Timestamp;
+}
+
+export interface StockEntriesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  number: number;
+  kind: 'wastage' | 'adjustment';
+  item_id: string;
+  batch_id: string | null;
+  quantity: Numeric;
+  entered_quantity: Numeric;
+  entered_unit: string;
+  reason_id: string | null;
+  reason: string;
+  note: string | null;
+  quantity_before: Numeric;
+  quantity_after: Numeric;
+  value_paise: BigIntDefault;
+  status: Generated<'posted' | 'reversed'>;
+  origin_type: string | null;
+  origin_id: string | null;
+  created_by: string | null;
+  created_at: Timestamp;
+  reversed_by: string | null;
+  reversed_at: NullableTimestamp;
+  reverse_reason: string | null;
+}
+
+export type StockCountStatus =
+  'draft' | 'in_progress' | 'submitted' | 'approved' | 'rejected' | 'discarded';
+
+export interface StockCountsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  number: number;
+  status: Generated<StockCountStatus>;
+  category_id: string | null;
+  note: string | null;
+  started_by: string | null;
+  created_at: Timestamp;
+  submitted_by: string | null;
+  submitted_at: NullableTimestamp;
+  decided_by: string | null;
+  decided_at: NullableTimestamp;
+  decision_comment: string | null;
+}
+
+export interface StockCountLinesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  count_id: string;
+  item_id: string;
+  counted_quantity: NullableNumeric;
+  entered_quantity: NullableNumeric;
+  entered_unit: string | null;
+  system_quantity: NullableNumeric;
+  unit_cost: NullableNumeric;
+  updated_by: string | null;
+  updated_at: NullableTimestamp;
+}
+
+export type StockTransferStatus =
+  'draft' | 'dispatched' | 'received' | 'cancelled';
+
+export interface StockTransfersTable {
+  id: Generated<string>;
+  tenant_id: string;
+  number: number;
+  from_outlet_id: string;
+  to_outlet_id: string;
+  status: Generated<StockTransferStatus>;
+  note: string | null;
+  created_by: string | null;
+  created_at: Timestamp;
+  dispatched_by: string | null;
+  dispatched_at: NullableTimestamp;
+  received_by: string | null;
+  received_at: NullableTimestamp;
+  cancelled_by: string | null;
+  cancelled_at: NullableTimestamp;
+  cancel_reason: string | null;
+}
+
+export interface StockTransferLinesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  transfer_id: string;
+  item_id: string;
+  position: number;
+  quantity: Numeric;
+  entered_quantity: Numeric;
+  entered_unit: string;
+  pack_unit_id: string | null;
+  received_quantity: NullableNumeric;
+  unit_cost: Generated<string>;
+}
+
+export interface StockDeductionsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  order_id: string;
+  order_item_id: string;
+  ingredients: Json;
+  status: Generated<'pending' | 'done' | 'failed' | 'reversed'>;
+  reverse_requested: Generated<boolean>;
+  attempts: Generated<number>;
+  last_error: string | null;
+  created_by: string | null;
+  created_at: Timestamp;
+  processed_at: NullableTimestamp;
+  reversed_at: NullableTimestamp;
+}
+
 export interface Database {
   tenants: TenantsTable;
   users: UsersTable;
@@ -738,4 +1087,24 @@ export interface Database {
   kitchen_routes: KitchenRoutesTable;
   kot_sequences: KotSequencesTable;
   role_permissions: RolePermissionsTable;
+  inventory_categories: InventoryCategoriesTable;
+  inventory_items: InventoryItemsTable;
+  inventory_pack_units: InventoryPackUnitsTable;
+  stock_balances: StockBalancesTable;
+  inventory_batches: InventoryBatchesTable;
+  stock_movements: StockMovementsTable;
+  stock_alerts: StockAlertsTable;
+  inventory_sequences: InventorySequencesTable;
+  wastage_reasons: WastageReasonsTable;
+  stock_openings: StockOpeningsTable;
+  stock_opening_lines: StockOpeningLinesTable;
+  purchases: PurchasesTable;
+  purchase_lines: PurchaseLinesTable;
+  inventory_price_history: InventoryPriceHistoryTable;
+  stock_entries: StockEntriesTable;
+  stock_counts: StockCountsTable;
+  stock_count_lines: StockCountLinesTable;
+  stock_transfers: StockTransfersTable;
+  stock_transfer_lines: StockTransferLinesTable;
+  stock_deductions: StockDeductionsTable;
 }

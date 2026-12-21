@@ -7,6 +7,7 @@ import { CacheModule } from './cache/cache.module.js';
 import { ConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
+import { InventoryModule } from './inventory/inventory.module.js';
 import { KitchenModule } from './kitchen/kitchen.module.js';
 
 import { MailModule } from './mail/mail.module.js';
@@ -46,6 +47,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     BillingModule,
     OrdersModule,
     KitchenModule,
+    InventoryModule,
   ],
 })
 export class AppModule {}

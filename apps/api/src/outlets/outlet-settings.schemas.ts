@@ -71,6 +71,12 @@ const sharedShape = {
     .max(240, { error: 'Enter 240 or less.' }),
   /** Print a paper ticket for the kitchen when an order is sent. */
   kotPrinting: z.boolean({ error: 'Choose yes or no.' }),
+  /** Days before its expiry date that stock starts to show as expiring soon. */
+  expiryWarningDays: z
+    .number({ error: 'Enter the days.' })
+    .int({ error: 'Enter whole days.' })
+    .min(1, { error: 'Enter 1 or more.' })
+    .max(90, { error: 'Enter 90 or less.' }),
 };
 
 const billPrefix = z
@@ -110,6 +116,7 @@ export const BUILT_IN_SETTINGS: SharedSettings = {
   kitchenAcceptStep: false,
   kitchenTargetMinutes: 15,
   kotPrinting: false,
+  expiryWarningDays: 7,
 };
 
 /** Every field optional; `null` puts a setting back to its default. */

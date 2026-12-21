@@ -2,6 +2,7 @@
 
 import { X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef } from "react";
+import { cn } from "@/lib/cn";
 
 /**
  * A modal window built on the browser's own <dialog>, which keeps keyboard
@@ -14,6 +15,7 @@ export function Dialog({
   description,
   children,
   footer,
+  size = "md",
 }: {
   open: boolean;
   onClose: () => void;
@@ -22,6 +24,8 @@ export function Dialog({
   children?: ReactNode;
   /** Buttons, right-aligned on desktop and full width on phones. */
   footer?: ReactNode;
+  /** `lg` and `xl` for forms with a table of lines. */
+  size?: "md" | "lg" | "xl";
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -42,7 +46,7 @@ export function Dialog({
         // A click on the dimmed area outside the panel closes the dialog.
         if (event.target === ref.current) onClose();
       }}
-      className="m-auto w-[calc(100vw-2rem)] max-w-md rounded-card border border-line bg-surface p-0 text-ink shadow-2xl shadow-ink/20 backdrop:bg-ink/50 open:flex open:flex-col"
+      className={cn("m-auto max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] rounded-card", size === "xl" ? "max-w-4xl" : size === "lg" ? "max-w-2xl" : "max-w-md", " border border-line bg-surface p-0 text-ink shadow-2xl shadow-ink/20 backdrop:bg-ink/50 open:flex open:flex-col")}
     >
       {open && (
         <>
@@ -62,7 +66,7 @@ export function Dialog({
               <X aria-hidden className="size-5" />
             </button>
           </div>
-          {children && <div className="px-5 pt-4">{children}</div>}
+          {children && <div className="min-h-0 overflow-y-auto px-5 pt-4">{children}</div>}
           {footer && (
             <div className="mt-5 flex flex-col-reverse gap-2 border-t border-line bg-canvas/60 px-5 py-3.5 sm:flex-row sm:justify-end">
               {footer}

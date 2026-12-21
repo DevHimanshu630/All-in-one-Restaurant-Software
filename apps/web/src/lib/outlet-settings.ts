@@ -26,6 +26,8 @@ export interface SharedSettings {
   kitchenTargetMinutes: number;
   /** Print a paper ticket for the kitchen when an order is sent. */
   kotPrinting: boolean;
+  /** Days before its expiry date that stock shows as expiring soon. */
+  expiryWarningDays: number;
 }
 export interface OutletSettings extends SharedSettings {
   billPrefix: string;

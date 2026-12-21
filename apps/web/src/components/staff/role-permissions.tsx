@@ -21,6 +21,7 @@ const ROLE_HINTS: Record<Role, string> = {
   cashier: "Bills and payments",
   waiter: "Takes orders",
   kitchen: "Cooks the food",
+  storekeeper: "Keeps the stock",
 };
 
 function Roles() {
