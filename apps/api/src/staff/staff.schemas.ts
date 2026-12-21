@@ -2,9 +2,10 @@ import { z } from 'zod';
 import { emailSchema, mobileSchema } from '../auth/identifiers.js';
 import { paginationQuery } from '../common/pagination.js';
 
-const role = z.enum(['owner', 'manager', 'cashier', 'waiter', 'kitchen'], {
-  error: 'Choose a role.',
-});
+const role = z.enum(
+  ['owner', 'manager', 'cashier', 'waiter', 'kitchen', 'storekeeper'],
+  { error: 'Choose a role.' },
+);
 
 const outletIds = z
   .array(z.uuid({ error: 'Invalid outlet id.' }))

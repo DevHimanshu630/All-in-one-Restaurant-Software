@@ -382,6 +382,7 @@ describe('Outlet settings and opening hours (e2e)', () => {
         kitchenAcceptStep: false,
         kitchenTargetMinutes: 15,
         kotPrinting: false,
+        expiryWarningDays: 7,
         billPrefix: 'AND',
       });
     });

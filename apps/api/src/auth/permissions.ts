@@ -18,6 +18,12 @@ export const PERMISSIONS = [
   'kitchen.use',
   'menu.manage',
   'menu.availability',
+  'inventory.view',
+  'inventory.manage',
+  'inventory.wastage',
+  'inventory.adjust',
+  'inventory.reconcile',
+  'inventory.costs',
   'reports.view',
   'subscription.manage',
 ] as const;
@@ -51,7 +57,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'menu.availability',
   ],
   waiter: ['orders.manage'],
-  kitchen: ['kitchen.use', 'menu.availability'],
+  // The kitchen throws food away, so it records what it threw.
+  kitchen: ['kitchen.use', 'menu.availability', 'inventory.wastage'],
+  // A storekeeper keeps the stock: receives, counts, moves and writes off.
+  // Correcting a quantity by hand, approving a count and seeing what the
+  // stock is worth stay with managers.
+  storekeeper: ['inventory.view', 'inventory.manage', 'inventory.wastage'],
 };
 
 /** The built-in permissions of a role, before the owner changes anything. */
@@ -74,6 +85,7 @@ export const EDITABLE_ROLES = [
   'cashier',
   'waiter',
   'kitchen',
+  'storekeeper',
 ] as const;
 export type EditableRole = (typeof EDITABLE_ROLES)[number];
 
@@ -162,6 +174,47 @@ export const PERMISSION_GROUPS: {
     ],
   },
   {
+    name: 'Inventory',
+    permissions: [
+      {
+        key: 'inventory.view',
+        label: 'See the stock',
+        description:
+          'Stock in hand, stock movements, low-stock and expiry lists, and inventory reports.',
+      },
+      {
+        key: 'inventory.manage',
+        label: 'Keep the stock',
+        description:
+          'Items and units, opening stock, purchases, minimum levels, stock counts and transfers between outlets.',
+      },
+      {
+        key: 'inventory.wastage',
+        label: 'Record wastage',
+        description:
+          'Record stock that was spoiled, spilled, damaged or expired.',
+      },
+      {
+        key: 'inventory.adjust',
+        label: 'Correct stock by hand',
+        description:
+          'Add or remove stock with a reason, cancel a purchase and take back a wastage entry.',
+      },
+      {
+        key: 'inventory.reconcile',
+        label: 'Approve stock counts',
+        description:
+          'See the difference between counted and system stock, and approve or reject the count.',
+      },
+      {
+        key: 'inventory.costs',
+        label: 'See stock costs',
+        description:
+          'Cost prices, the value of stock in hand and the cost of wastage.',
+      },
+    ],
+  },
+  {
     name: 'Management',
     permissions: [
       {
@@ -217,4 +270,5 @@ export const ROLES: readonly UserRole[] = [
   'cashier',
   'waiter',
   'kitchen',
+  'storekeeper',
 ];
