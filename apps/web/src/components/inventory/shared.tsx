@@ -30,14 +30,22 @@ const TABS: { key: TabKey; label: string; href: string; any: string[] }[] = [
 
 const canAny = (session: Session, permissions: string[]) => permissions.some((permission) => can(session, permission));
 
-/** The first inventory screen a person may open. */
-export function inventoryHome(session: Session): string | undefined {
-  return TABS.find((tab) => canAny(session, tab.any))?.href;
+/** A part of the software with its own row of tabs: inventory, recipes, purchasing. */
+export interface Section<K extends string = string> {
+  /** Names the row of tabs for screen readers, and the way back: "inventory". */
+  name: string;
+  tabs: { key: K; label: string; href: string; any: string[] }[];
 }
+const INVENTORY: Section<TabKey> = { name: "inventory", tabs: TABS };
 
-function Tabs({ current }: { current: TabKey }) {
+/** The first screen of a section a person may open. */
+export const sectionHome = (section: Section, session: Session): string | undefined => section.tabs.find((tab) => canAny(session, tab.any))?.href;
+/** The first inventory screen a person may open. */
+export const inventoryHome = (session: Session) => sectionHome(INVENTORY, session);
+
+function Tabs({ section, current }: { section: Section; current: string }) {
   const { session } = useSession();
-  const tabs = TABS.filter((tab) => canAny(session, tab.any));
+  const tabs = section.tabs.filter((tab) => canAny(session, tab.any));
   const active = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     // On a phone the row scrolls: bring the open tab into view.
@@ -45,7 +53,7 @@ function Tabs({ current }: { current: TabKey }) {
   }, [current]);
   if (tabs.length < 2) return null;
   return (
-    <nav aria-label="Inventory" className="-mx-4 mb-5 overflow-x-auto border-b border-line px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
+    <nav aria-label={section.name.charAt(0).toUpperCase() + section.name.slice(1)} className="-mx-4 mb-5 overflow-x-auto border-b border-line px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
       <ul className="flex gap-1">
         {tabs.map((tab) => (
           <li key={tab.key} className="shrink-0">
@@ -59,20 +67,8 @@ function Tabs({ current }: { current: TabKey }) {
   );
 }
 
-/**
- * The frame of every inventory screen: who may open it, the heading, the
- * tabs, and the outlet the person is working at.
- */
-export function InventoryPage({
-  tab,
-  title,
-  description,
-  action,
-  wide = false,
-  needsOutlet = true,
-  children,
-}: {
-  tab: TabKey;
+interface PageProps<K extends string> {
+  tab: K;
   title: string;
   description: string | ((outlet: SessionOutlet | null) => string);
   /** Buttons beside the heading. */
@@ -80,10 +76,17 @@ export function InventoryPage({
   wide?: boolean;
   needsOutlet?: boolean;
   children: (outlet: SessionOutlet) => ReactNode;
-}) {
+}
+
+/**
+ * The frame of every screen of a section: who may open it, the heading, the
+ * tabs, and the outlet the person is working at.
+ */
+export function SectionPage<K extends string>({ section, tab, title, description, action, wide = false, needsOutlet = true, children }: PageProps<K> & { section: Section<K> }) {
   const { session, outlet } = useSession();
-  const allowed = canAny(session, TABS.find((entry) => entry.key === tab)?.any ?? []);
+  const allowed = canAny(session, section.tabs.find((entry) => entry.key === tab)?.any ?? []);
   if (!allowed) {
+    const home = sectionHome(section, session);
     return (
       <div className="mx-auto flex max-w-sm flex-col items-center py-16 text-center">
         <span className="flex size-12 items-center justify-center rounded-full bg-canvas text-muted ring-1 ring-line">
@@ -91,8 +94,8 @@ export function InventoryPage({
         </span>
         <h1 className="mt-4 text-lg font-semibold text-ink">You do not have access to this page</h1>
         <p className="mt-1.5 text-sm text-muted">Your role does not include it. Ask the restaurant owner if you need it.</p>
-        <Link href={inventoryHome(session) ?? homePath(session)} className="mt-5 inline-flex h-10 items-center rounded-control bg-brand px-4 text-sm font-medium text-on-brand hover:bg-brand-strong">
-          {inventoryHome(session) ? "Go to inventory" : "Go to your home screen"}
+        <Link href={home ?? homePath(session)} className="mt-5 inline-flex h-10 items-center rounded-control bg-brand px-4 text-sm font-medium text-on-brand hover:bg-brand-strong">
+          {home ? `Go to ${section.name}` : "Go to your home screen"}
         </Link>
       </div>
     );
@@ -104,7 +107,7 @@ export function InventoryPage({
         {outlet && action && <div className="flex shrink-0 flex-wrap gap-2 print:hidden">{action(outlet)}</div>}
       </div>
       <div className="print:hidden">
-        <Tabs current={tab} />
+        <Tabs section={section} current={tab} />
       </div>
       {outlet || !needsOutlet ? (
         // A new outlet starts every list from the top.
@@ -117,6 +120,10 @@ export function InventoryPage({
       )}
     </div>
   );
+}
+
+export function InventoryPage(props: PageProps<TabKey>) {
+  return <SectionPage section={INVENTORY} {...props} />;
 }
 
 // --- Loading -------------------------------------------------------------------

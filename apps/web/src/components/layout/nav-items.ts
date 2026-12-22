@@ -6,6 +6,8 @@ export type NavIcon =
   | "tables"
   | "menu"
   | "inventory"
+  | "recipes"
+  | "purchasing"
   | "reports"
   | "settings"
   | "restaurants"
@@ -36,6 +38,10 @@ export const TENANT_NAV: NavItem[] = [
   { label: "Availability", icon: "availability", href: "/availability", permission: "menu.availability" },
   // The kitchen gets in to record wastage; everyone else to see the stock.
   { label: "Inventory", icon: "inventory", href: "/inventory", permission: ["inventory.view", "inventory.wastage"] },
+  // What each dish is made of. The kitchen reads; managers write and see costs.
+  { label: "Recipes", icon: "recipes", href: "/recipes", permission: ["recipes.view", "recipes.manage"] },
+  // Suppliers, requests from the kitchen and purchase orders.
+  { label: "Purchasing", icon: "purchasing", href: "/purchasing", permission: ["purchasing.request", "purchasing.manage", "purchasing.approve"] },
   { label: "Reports", icon: "reports", permission: "reports.view" },
   { label: "Outlets", icon: "restaurants", href: "/outlets", permission: "restaurant.manage" },
   { label: "Staff", icon: "staff", href: "/staff", permission: "staff.manage" },

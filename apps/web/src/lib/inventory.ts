@@ -4,7 +4,7 @@ import { groupIndian } from "./money";
 
 export type BaseUnit = "g" | "ml" | "pc";
 export type ItemType = "raw" | "semi_finished" | "finished" | "packaging" | "other";
-export type MovementType = "opening" | "purchase" | "sale" | "wastage" | "adjustment" | "transfer_out" | "transfer_in" | "count";
+export type MovementType = "opening" | "purchase" | "sale" | "wastage" | "adjustment" | "transfer_out" | "transfer_in" | "production_in" | "production_out" | "count";
 type Active = "active" | "inactive";
 
 export interface Category {
@@ -347,7 +347,7 @@ export const listItems = (query: { page?: number; pageSize?: number; search?: st
   api<Page<Item>>("/inventory/items", { signal, query: { page: query.page ?? 1, pageSize: query.pageSize ?? 20, search: query.search || undefined, categoryId: query.categoryId || undefined, status: query.status } });
 export const getItem = (id: string, signal?: AbortSignal) => api<Item>(`/inventory/items/${id}`, { signal });
 export const createItem = (input: ItemInput) => post<Item>("/inventory/items", input);
-export const updateItem = (id: string, input: Partial<Omit<ItemInput, "packUnits">> & { status?: Active }) => api<Item>(`/inventory/items/${id}`, { method: "PATCH", body: input });
+export const updateItem = (id: string, input: Partial<Omit<ItemInput, "packUnits">> & { status?: Active; confirmRecipes?: boolean }) => api<Item>(`/inventory/items/${id}`, { method: "PATCH", body: input });
 export const deleteItem = (id: string) => api<void>(`/inventory/items/${id}`, { method: "DELETE" });
 export const createPack = (itemId: string, input: { name: string; factor: number; unit?: string }) => post<Item>(`/inventory/items/${itemId}/packs`, input);
 export const updatePack = (packId: string, input: { name?: string; factor?: number; unit?: string; status?: Active }) => api<Item>(`/inventory/packs/${packId}`, { method: "PATCH", body: input });
@@ -432,6 +432,8 @@ export const MOVEMENT_LABELS: Record<MovementType, string> = {
   adjustment: "Adjustment",
   transfer_out: "Transfer out",
   transfer_in: "Transfer in",
+  production_in: "Made in kitchen",
+  production_out: "Used in a preparation",
   count: "Stock count",
 };
 export const COUNT_LABELS: Record<CountStatus, string> = { draft: "Not started", in_progress: "Counting", submitted: "Waiting for approval", approved: "Approved", rejected: "Rejected" };

@@ -28,6 +28,10 @@ export interface SharedSettings {
   kotPrinting: boolean;
   /** Days before its expiry date that stock shows as expiring soon. */
   expiryWarningDays: number;
+  /** A dish whose ingredients cost more than this share of its price is marked. */
+  foodCostTargetPercent: number;
+  /** The largest purchase order a manager may approve, in paise. 0 for no limit. */
+  purchaseApprovalLimitPaise: number;
 }
 export interface OutletSettings extends SharedSettings {
   billPrefix: string;
