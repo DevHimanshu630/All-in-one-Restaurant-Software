@@ -129,11 +129,22 @@ export class PurchaseOrdersService {
   ): Promise<Paginated<PurchaseOrder> & { awaiting: number }> {
     return this.tenantDb.run(async (trx) => {
       await this.outletAccess.assertIn(trx, actor, outletId);
+      const limitPaise = await outletSetting(
+        trx,
+        outletId,
+        'purchaseApprovalLimitPaise',
+      );
+      // What this person may decide: everything for the owner, up to the
+      // outlet limit for anyone else who approves.
+      const capped = actor.role !== 'owner' && limitPaise > 0;
       let base = trx
         .selectFrom('purchase_orders')
         .where('outlet_id', '=', outletId);
       if (query.status) base = base.where('status', '=', query.status);
-      if (query.awaitingMe) base = base.where('status', '=', 'pending');
+      if (query.awaitingMe) {
+        base = base.where('status', '=', 'pending');
+        if (capped) base = base.where('total_paise', '<=', String(limitPaise));
+      }
       if (query.supplierId) {
         base = base.where('supplier_id', '=', query.supplierId);
       }
@@ -156,21 +167,21 @@ export class PurchaseOrdersService {
         .limit(limit)
         .offset(offset)
         .execute();
-      const limitPaise = await outletSetting(
-        trx,
-        outletId,
-        'purchaseApprovalLimitPaise',
-      );
       const data: PurchaseOrder[] = [];
       for (const { id } of ids) {
         data.push(await this.read(trx, actor, id, false, limitPaise));
       }
-      const awaiting = await trx
+      let waiting = trx
         .selectFrom('purchase_orders')
         .select((eb) => eb.fn.countAll<string>().as('n'))
         .where('outlet_id', '=', outletId)
-        .where('status', '=', 'pending')
-        .executeTakeFirstOrThrow();
+        .where('status', '=', 'pending');
+      if (capped) {
+        waiting = waiting.where('total_paise', '<=', String(limitPaise));
+      }
+      const awaiting = actor.permissions.includes('purchasing.approve')
+        ? await waiting.executeTakeFirstOrThrow()
+        : { n: '0' };
       return {
         ...paginated(data, Number(total.n), query),
         awaiting: Number(awaiting.n),

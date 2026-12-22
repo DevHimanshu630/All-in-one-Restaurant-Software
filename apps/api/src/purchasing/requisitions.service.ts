@@ -373,9 +373,12 @@ export class RequisitionsService {
         .where('requisition_id', '=', id)
         .orderBy('position')
         .execute();
+      // A date that has gone by is not carried over: the order would not save.
+      const today = await this.ledger.today(trx, row.outlet_id);
       const order = await this.orders.createIn(trx, actor, row.outlet_id, {
         supplierId,
-        expectedOn: row.needed_on,
+        expectedOn:
+          row.needed_on && row.needed_on >= today ? row.needed_on : null,
         note: row.note,
         submit: false,
         lines: await Promise.all(

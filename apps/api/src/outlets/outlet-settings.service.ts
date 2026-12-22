@@ -137,6 +137,17 @@ export class OutletSettingsService {
     outletId: string,
     input: UpdateOutletSettingsInput,
   ): Promise<OutletSettingsResponse> {
+    // How much a manager may approve is not for a manager to decide.
+    if (
+      input.purchaseApprovalLimitPaise !== undefined &&
+      actor.role !== 'owner'
+    ) {
+      throw new ApiException(
+        403,
+        'FORBIDDEN',
+        'Only the owner can change how much a manager may approve.',
+      );
+    }
     return this.tenantDb.run(async (trx) => {
       const outlet = await this.outlet(trx, outletId, true);
       const defaults = await this.outletDefaults(trx, outlet.code);

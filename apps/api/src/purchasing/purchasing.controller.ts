@@ -14,6 +14,7 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentAuth, RequirePermission } from '../auth/auth.decorators.js';
 import type { AuthContext } from '../auth/auth.types.js';
 import { apiErrorSchema } from '../common/api-error.js';
+import { itemIdSchema } from '../inventory/inventory.schemas.js';
 import { reasonSchema, type ReasonInput } from '../recipes/recipes.schemas.js';
 import { outletIdSchema } from '../outlets/outlets.schemas.js';
 import { PurchaseOrdersService } from './purchase-orders.service.js';
@@ -475,7 +476,7 @@ export class OutletPurchasingController {
   async lastPrice(
     @CurrentAuth() auth: AuthContext,
     @Param('outletId', { schema: outletIdSchema }) outletId: string,
-    @Query('itemId', { schema: orderIdSchema }) itemId: string,
+    @Query('itemId', { schema: itemIdSchema }) itemId: string,
     @Query('unit') unit: string,
   ) {
     return this.orders.lastPriceFor(auth, outletId, itemId, unit ?? '');

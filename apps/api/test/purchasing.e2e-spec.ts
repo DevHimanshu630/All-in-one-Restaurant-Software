@@ -766,6 +766,10 @@ describe('Purchasing (e2e)', () => {
       await send('patch', `/outlets/${owner.mainId}/settings`, owner.cookie, {
         purchaseApprovalLimitPaise: 300000,
       }).expect(200);
+      // A manager cannot raise their own limit.
+      await send('patch', `/outlets/${owner.mainId}/settings`, manager, {
+        purchaseApprovalLimitPaise: 0,
+      }).expect(403);
       const seen = await get(`/purchasing/orders/${orderId}`, manager);
       expect(seen.body.canDecide).toBe(false);
       expect(seen.body.decideProblem).toMatch(/Rs 3,000\.00/);
