@@ -44,6 +44,7 @@ Some work is not limited to one tenant: creating a tenant at sign-up, super admi
 3. In the same migration call `enableTenantIsolation(db, '<table>')` from `src/database/rls.ts`.
 4. Start every index that serves tenant queries with `tenant_id`.
 5. Add the table to the `Database` interface in `src/database/types.ts`.
+6. Check the migration against the [migration rule](../operations/rollback.md#the-migration-rule): the version of the application that is running now must still work after it.
 
 A table that really is platform-wide (for example subscription plans) goes in `PLATFORM_WIDE_TABLES` in `src/database/rls-exempt.ts`. That is a security decision and needs review.
 

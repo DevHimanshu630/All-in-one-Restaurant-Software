@@ -128,3 +128,7 @@ Name feature branches after the Jira key, for example `feature/RMS-9-multi-tenan
 ## Secrets
 
 Real values live only in `.env`, which Git ignores. `.env.example` lists every variable with safe placeholders.
+
+## Running it in production
+
+Release checklist, backups, rollback, incidents and the load test results are linked from [docs/operations](docs/operations/README.md). How the software is tested: [docs/testing.md](docs/testing.md). Security review: [docs/security/security-review.md](docs/security/security-review.md).
