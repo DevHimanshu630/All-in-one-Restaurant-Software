@@ -153,6 +153,8 @@ export const updateItemSchema = z
     trackBatches: z.boolean(),
     trackExpiry: z.boolean(),
     status: z.enum(['active', 'inactive']),
+    /** Switch the item off although recipes in use still list it. */
+    confirmRecipes: z.boolean(),
   })
   .partial();
 export type UpdateItemInput = z.infer<typeof updateItemSchema>;
@@ -237,6 +239,8 @@ export const MOVEMENT_TYPES = [
   'adjustment',
   'transfer_out',
   'transfer_in',
+  'production_in',
+  'production_out',
   'count',
 ] as const;
 const range = {
@@ -310,6 +314,7 @@ export const openingLineSchema = z.object({
 
 export const createPurchaseSchema = z.object({
   supplierName: optionalText(80),
+  supplierId: z.uuid({ error: 'Invalid supplier id.' }).nullable().optional(),
   supplierGstin: z.preprocess(blankToNull, gstinSchema.nullable().optional()),
   billNumber: optionalText(40),
   billDate: dateSchema,

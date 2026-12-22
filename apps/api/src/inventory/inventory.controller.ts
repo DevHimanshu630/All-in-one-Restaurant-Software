@@ -118,6 +118,10 @@ const LOOK_UP = [
   'inventory.view',
   'inventory.manage',
   'inventory.wastage',
+  'recipes.view',
+  'recipes.manage',
+  'purchasing.request',
+  'purchasing.manage',
 ] as const;
 
 @ApiTags('Inventory')

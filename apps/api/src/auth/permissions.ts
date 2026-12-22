@@ -24,6 +24,11 @@ export const PERMISSIONS = [
   'inventory.adjust',
   'inventory.reconcile',
   'inventory.costs',
+  'recipes.view',
+  'recipes.manage',
+  'purchasing.request',
+  'purchasing.manage',
+  'purchasing.approve',
   'reports.view',
   'subscription.manage',
 ] as const;
@@ -58,11 +63,25 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   ],
   waiter: ['orders.manage'],
   // The kitchen throws food away, so it records what it threw.
-  kitchen: ['kitchen.use', 'menu.availability', 'inventory.wastage'],
+  // It also reads the recipes it cooks from, and asks for what is running out.
+  kitchen: [
+    'kitchen.use',
+    'menu.availability',
+    'inventory.wastage',
+    'recipes.view',
+    'purchasing.request',
+  ],
   // A storekeeper keeps the stock: receives, counts, moves and writes off.
   // Correcting a quantity by hand, approving a count and seeing what the
   // stock is worth stay with managers.
-  storekeeper: ['inventory.view', 'inventory.manage', 'inventory.wastage'],
+  // They also prepare purchase orders; approving the spending is a manager's.
+  storekeeper: [
+    'inventory.view',
+    'inventory.manage',
+    'inventory.wastage',
+    'purchasing.request',
+    'purchasing.manage',
+  ],
 };
 
 /** The built-in permissions of a role, before the owner changes anything. */
@@ -211,6 +230,45 @@ export const PERMISSION_GROUPS: {
         label: 'See stock costs',
         description:
           'Cost prices, the value of stock in hand and the cost of wastage.',
+      },
+    ],
+  },
+  {
+    name: 'Recipes',
+    permissions: [
+      {
+        key: 'recipes.view',
+        label: 'See recipes',
+        description:
+          'Read the recipe of every dish and preparation. Costs need "See stock costs" as well.',
+      },
+      {
+        key: 'recipes.manage',
+        label: 'Edit recipes',
+        description:
+          'Create and change recipes, record preparations made in the kitchen and switch ingredient substitutes on and off.',
+      },
+    ],
+  },
+  {
+    name: 'Purchasing',
+    permissions: [
+      {
+        key: 'purchasing.request',
+        label: 'Ask for items to be bought',
+        description: 'Create purchase requests for their outlet.',
+      },
+      {
+        key: 'purchasing.manage',
+        label: 'Suppliers and purchase orders',
+        description:
+          'Keep the supplier list, decide purchase requests, and create and send purchase orders.',
+      },
+      {
+        key: 'purchasing.approve',
+        label: 'Approve purchase orders',
+        description:
+          'Approve or reject a purchase order before it goes to the supplier. Orders above the outlet limit need the owner.',
       },
     ],
   },

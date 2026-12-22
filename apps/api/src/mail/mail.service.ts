@@ -14,6 +14,7 @@ export interface Email {
   /** Plain-text body. Every email has one; many phones show it in previews. */
   text: string;
   html: string;
+  attachments?: { filename: string; content: Buffer; contentType: string }[];
 }
 
 /**

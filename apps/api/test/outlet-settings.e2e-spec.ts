@@ -383,6 +383,8 @@ describe('Outlet settings and opening hours (e2e)', () => {
         kitchenTargetMinutes: 15,
         kotPrinting: false,
         expiryWarningDays: 7,
+        foodCostTargetPercent: 35,
+        purchaseApprovalLimitPaise: 5000000,
         billPrefix: 'AND',
       });
     });
