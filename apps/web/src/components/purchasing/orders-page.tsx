@@ -80,7 +80,7 @@ function OrderForm({ outletId, outletName, order, initialLines, onSaved, onClose
   };
 
   const save = async (submit: boolean) => {
-    const { problems: found, ready } = readLines(lines, { price: "required" });
+    const { problems: found, ready } = readLines(lines, { price: "required", batches: false });
     const own: Record<string, string> = {};
     if (!supplierId) own.supplierId = "Choose a supplier.";
     if (expectedOn && expectedOn < istDate()) own.expectedOn = "The delivery date cannot be in the past.";
