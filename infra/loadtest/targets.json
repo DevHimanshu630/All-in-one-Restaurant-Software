@@ -1,0 +1,6 @@
+{
+  "note": "Targets for the load tests. Times are the 95th percentile in milliseconds, measured at the client. Change them only with the owner's agreement.",
+  "plan": { "restaurants": 200, "outlets": 300, "billsPerOutletPerDay": 150, "billsPerOutletInPeakHour": 30 },
+  "api": { "readP95Ms": 300, "writeP95Ms": 500, "errorRatePercent": 0.1 },
+  "posPeak": { "outlets": 100, "terminalsPerOutlet": 3, "billsPerMinute": 450, "stepP95Ms": 500, "wholeSaleP95Ms": 1500, "errorRatePercent": 0.1 }
+}

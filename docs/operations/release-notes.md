@@ -1,0 +1,26 @@
+# Release notes
+
+## 0.1.0, first version for pilot restaurants
+
+Not released yet. This is what the version contains as of 22 December 2026.
+
+### What a restaurant can do
+
+- **Set up:** sign up, restaurant and GST details, outlets with their own hours and settings, staff with six roles and adjustable permissions, an activity log.
+- **Menu:** categories, items with sizes and add-ons, photos, GST rates, prices per outlet and order type, items switched off or marked as run out.
+- **Orders:** dine-in, takeaway and delivery; tables; kitchen tickets; move, merge and split.
+- **Kitchen screen:** live tickets by station, with a target time.
+- **Billing:** GST bills numbered per outlet and financial year, discounts, service and packaging charges, cash, UPI and card with split payment, refunds and cancellation, printing, a cash register with a daily count.
+- **Inventory:** items and packs, opening stock, purchases, batches and expiry, wastage, adjustments, counts with approval, transfers between outlets, low-stock alerts, valuation and reports.
+- **Recipes:** recipes for dishes, sizes, add-ons and preparations with versions; automatic stock deduction on every bill; cost and food cost %; substitutes; profit by dish; expected against actual consumption.
+- **Purchasing:** suppliers, purchase requests, purchase orders with approval, sent as a PDF.
+
+### Known problems and limits
+
+- Reports and the dashboard figures are not built yet.
+- Goods cannot yet be received against a purchase order; they are recorded as a purchase.
+- No online payment gateway; UPI and card payments are recorded by the cashier.
+- The POS needs an internet connection.
+- Alerts are shown inside the application only; no SMS or WhatsApp.
+- Composition-scheme GST is handled on bills but not in stock valuation.
+- The web app does not yet send a full Content-Security-Policy (see the security review, finding 6).
