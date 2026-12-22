@@ -25,6 +25,13 @@ coverage/
 # throwaway build used to run a second copy of the API for checks
 dist-verify/
 
+# builds and results of the browser tests
+dist-e2e/
+.next-e2e/
+/apps/e2e/.auth/
+/apps/e2e/test-results/
+/apps/e2e/playwright-report/
+
 # uploaded files kept on this machine (STORAGE_DRIVER=local)
 /apps/api/storage/
 /storage/

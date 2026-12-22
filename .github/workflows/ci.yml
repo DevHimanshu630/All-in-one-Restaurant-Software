@@ -1,5 +1,7 @@
-# Checks every change before it is merged: lint, build, unit tests, then
-# integration tests against real PostgreSQL and Redis. Jira: RMS-13.
+# Checks every change before it is merged: known-vulnerable packages and
+# leaked secrets, lint, build, unit tests with coverage, integration tests
+# against real PostgreSQL and Redis, then browser tests through the whole app.
+# Jira: RMS-13, RMS-318 to RMS-322.
 name: CI
 
 on:
@@ -15,10 +17,35 @@ permissions:
   contents: read
 
 jobs:
+  scan:
+    name: Dependencies and secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history: a secret removed in a later commit is still leaked.
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      # Fails on a known high or critical weakness in any package we ship or build with.
+      - name: Check packages for known vulnerabilities
+        run: pnpm audit --audit-level high
+
+      - name: Check the repository and its history for secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   check:
     name: Lint, build and test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     services:
       postgres:
@@ -73,11 +100,38 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Unit tests
-        run: pnpm test
+      - name: Unit tests with coverage
+        run: pnpm test:coverage
+
+      - name: Keep the coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: |
+            apps/api/coverage
+            apps/web/coverage
+          retention-days: 14
 
       - name: Run database migrations
         run: pnpm db:migrate
 
       - name: Integration tests
-        run: pnpm --filter api test:e2e
+        run: pnpm test:integration
+
+      - name: Install the browser for the browser tests
+        run: pnpm --filter e2e exec playwright install --with-deps chromium
+
+      - name: Browser tests
+        run: pnpm test:e2e
+
+      # What a failed browser test leaves to look at: screenshots, videos and traces.
+      - name: Keep the browser test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-report
+          path: |
+            apps/e2e/playwright-report
+            apps/e2e/test-results
+          retention-days: 14

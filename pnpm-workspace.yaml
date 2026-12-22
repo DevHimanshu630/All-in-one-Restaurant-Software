@@ -7,3 +7,10 @@ allowBuilds:
   esbuild: true
   sharp: false
   unrs-resolver: false
+
+# Patched versions of packages that come in through other packages, where the
+# one that brings them has not yet moved on. Remove an entry once `pnpm audit`
+# stays clean without it.
+overrides:
+  'undici@<6.29.1': '^6.29.1'
+  'tmp@<0.2.6': '^0.2.6'
