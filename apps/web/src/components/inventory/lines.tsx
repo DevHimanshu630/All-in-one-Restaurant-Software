@@ -42,7 +42,7 @@ export interface LineProblems {
  * Checks the lines the way the server will and returns what to send. Lines
  * with no item and nothing typed are left out.
  */
-export function readLines(lines: DraftLine[], options: { price: "required" | "optional" | "none" }): { problems: LineProblems; ready: { line: DraftLine; item: Item; quantity: number; pricePaise: number }[] } {
+export function readLines(lines: DraftLine[], options: { price: "required" | "optional" | "none"; /** False for documents that bring no stock in, which have no batch to name. */ batches?: boolean }): { problems: LineProblems; ready: { line: DraftLine; item: Item; quantity: number; pricePaise: number }[] } {
   const problems: LineProblems = {};
   const ready: { line: DraftLine; item: Item; quantity: number; pricePaise: number }[] = [];
   for (const line of lines) {
@@ -58,8 +58,10 @@ export function readLines(lines: DraftLine[], options: { price: "required" | "op
       if (price === undefined) found.price = line.price.trim() === "" ? "Enter the price." : "Enter an amount such as 250 or 62.50.";
       else pricePaise = price;
     }
-    if (line.item?.trackBatches && line.batchNumber.trim() === "") found.batchNumber = "Enter the batch number.";
-    if (line.item?.trackExpiry && line.expiryOn === "") found.expiryOn = "Enter the expiry date.";
+    if (options.batches !== false) {
+      if (line.item?.trackBatches && line.batchNumber.trim() === "") found.batchNumber = "Enter the batch number.";
+      if (line.item?.trackExpiry && line.expiryOn === "") found.expiryOn = "Enter the expiry date.";
+    }
     if (Object.keys(found).length > 0) problems[line.key] = found;
     else if (line.item && quantity !== undefined) ready.push({ line, item: line.item, quantity, pricePaise });
   }

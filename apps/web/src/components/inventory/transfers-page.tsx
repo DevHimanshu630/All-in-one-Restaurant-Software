@@ -29,7 +29,7 @@ function TransferForm({ outletId, outletName, onSaved, onClose }: { outletId: st
   const others = (outlets.data ?? []).filter((outlet) => outlet.id !== outletId);
 
   const save = async (dispatch: boolean) => {
-    const { problems: found, ready } = readLines(lines, { price: "none" });
+    const { problems: found, ready } = readLines(lines, { price: "none", batches: false });
     const own: Record<string, string> = {};
     if (!toOutletId) own.toOutletId = "Choose the outlet to send to.";
     setProblems(found);

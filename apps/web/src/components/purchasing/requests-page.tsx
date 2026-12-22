@@ -74,7 +74,7 @@ function RequestForm({ outletId, outletName, request, initialLines, onSaved, onC
   };
 
   const save = async (submit: boolean) => {
-    const { problems: found, ready } = readLines(lines, { price: "none" });
+    const { problems: found, ready } = readLines(lines, { price: "none", batches: false });
     const own: Record<string, string> = {};
     if (neededOn && neededOn < istDate()) own.neededOn = "Choose today or a later date.";
     setProblems(found);
