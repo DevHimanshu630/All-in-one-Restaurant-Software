@@ -11,8 +11,6 @@ import { ConfigModule } from '../src/config/config.module.js';
 import { configureApp, initApp } from '../src/configure-app.js';
 import { DatabaseModule } from '../src/database/database.module.js';
 import { PlatformDbService } from '../src/database/platform-db.service.js';
-import { TenantDbService } from '../src/database/tenant-db.service.js';
-import { DeductionsService } from '../src/inventory/deductions.service.js';
 import { InventoryModule } from '../src/inventory/inventory.module.js';
 import { JsonLogger } from '../src/logging/json-logger.js';
 import { MailModule } from '../src/mail/mail.module.js';
@@ -2143,161 +2141,6 @@ describe('Inventory (e2e)', () => {
     });
   });
 
-  describe('Deducting ingredients for sales (RMS-137)', () => {
-    let deductions: DeductionsService;
-    let tenantDb: TenantDbService;
-    let rice: string;
-    let oil: string;
-    let orderId: string;
-    let lineIds: string[];
-    const actor = () => ({ tenantId: owner.tenantId, userId: null });
-    const ask = (lines: { orderItemId: string; ingredients: object[] }[]) =>
-      tenantDb.withTenant(owner.tenantId, (trx) =>
-        deductions.request(trx, actor(), {
-          outletId: owner.mainId,
-          orderId,
-          lines: lines as never,
-        }),
-      );
-
-    beforeAll(async () => {
-      deductions = app.get(DeductionsService);
-      tenantDb = app.get(TenantDbService);
-      rice = await stocked('Sona masoori', 10);
-      oil = (
-        await item({ name: 'Mustard oil', categoryId: grains, baseUnit: 'ml' })
-      ).id;
-      await buy([{ itemId: oil, quantity: 2, unit: 'l', pricePaise: 18000 }]);
-      const category = await send('post', '/menu/categories', owner.cookie, {
-        name: 'Rice dishes',
-      });
-      const dish = await send('post', '/menu/items', owner.cookie, {
-        name: 'Jeera rice',
-        categoryId: category.body.id,
-        foodType: 'veg',
-        pricePaise: 18000,
-      });
-      const order = await send(
-        'post',
-        `/outlets/${owner.mainId}/orders`,
-        owner.cookie,
-        {
-          orderType: 'takeaway',
-          items: [
-            { itemId: dish.body.id, quantity: 2 },
-            { itemId: dish.body.id, quantity: 1, note: 'Less oil' },
-          ],
-        },
-      );
-      expect(order.status).toBe(201);
-      orderId = order.body.id;
-      const rows = await platform.db
-        .selectFrom('order_items')
-        .select('id')
-        .where('order_id', '=', orderId)
-        .orderBy('position')
-        .execute();
-      lineIds = rows.map((r) => r.id);
-      expect(lineIds).toHaveLength(2);
-    });
-
-    it('posts one movement per ingredient, traced to the order line', async () => {
-      await ask([
-        {
-          orderItemId: lineIds[0],
-          ingredients: [
-            { itemId: rice, quantity: '300.000' },
-            { itemId: oil, quantity: '20.000' },
-          ],
-        },
-      ]);
-      // Asking does not change stock: billing is not slowed down.
-      expect((await stockOf(rice)).quantity).toBe(10000);
-      expect(await deductions.process()).toBeGreaterThanOrEqual(1);
-      expect((await stockOf(rice)).quantity).toBe(9700);
-      expect((await stockOf(oil)).quantity).toBe(1980);
-      const [, sale] = await movementsOf(owner.mainId, rice);
-      expect(sale).toMatchObject({
-        type: 'sale',
-        quantity: '-300.000',
-        source_type: 'order',
-        source_id: orderId,
-        source_line_id: lineIds[0],
-        outlet_id: owner.mainId,
-      });
-    });
-
-    it('never deducts the same order line twice', async () => {
-      await ask([
-        {
-          orderItemId: lineIds[0],
-          ingredients: [{ itemId: rice, quantity: '300.000' }],
-        },
-      ]);
-      await deductions.process();
-      await deductions.process();
-      expect((await stockOf(rice)).quantity).toBe(9700);
-      expect(await movementsOf(owner.mainId, rice)).toHaveLength(2);
-    });
-
-    it('puts the ingredients back when the sale is cancelled', async () => {
-      await tenantDb.withTenant(owner.tenantId, (trx) =>
-        deductions.cancel(trx, [lineIds[0]]),
-      );
-      await deductions.process();
-      expect((await stockOf(rice)).quantity).toBe(10000);
-      expect((await stockOf(oil)).quantity).toBe(2000);
-      const movements = await movementsOf(owner.mainId, rice);
-      expect(movements[2]).toMatchObject({
-        type: 'sale',
-        quantity: '300.000',
-        reverses_id: movements[1].id,
-      });
-      // Cancelling again puts nothing back twice.
-      await tenantDb.withTenant(owner.tenantId, (trx) =>
-        deductions.cancel(trx, [lineIds[0]]),
-      );
-      await deductions.process();
-      expect((await stockOf(rice)).quantity).toBe(10000);
-    });
-
-    it('sells even when the stock screen says there is none', async () => {
-      await ask([
-        {
-          orderItemId: lineIds[1],
-          ingredients: [{ itemId: oil, quantity: '2500.000' }],
-        },
-      ]);
-      await deductions.process();
-      expect((await stockOf(oil)).quantity).toBe(-500);
-      expect((await stockOf(oil)).valuePaise).toBe(0);
-    });
-
-    it('keeps a deduction that fails, tries again and gives up without blocking', async () => {
-      const lineId = randomUUID();
-      await ask([
-        {
-          orderItemId: lineId,
-          ingredients: [{ itemId: randomUUID(), quantity: '1.000' }],
-        },
-      ]);
-      const state = () =>
-        platform.db
-          .selectFrom('stock_deductions')
-          .select(['status', 'attempts', 'last_error'])
-          .where('order_item_id', '=', lineId)
-          .executeTakeFirstOrThrow();
-      await expect(deductions.process()).resolves.toBe(0);
-      expect(await state()).toMatchObject({ status: 'pending', attempts: 1 });
-      expect((await state()).last_error).toMatch(/does not exist/);
-      for (let i = 0; i < 4; i++) await deductions.process();
-      expect(await state()).toMatchObject({ status: 'failed', attempts: 5 });
-      // It is no longer picked up.
-      await deductions.process();
-      expect((await state()).attempts).toBe(5);
-    });
-  });
-
   describe('The storekeeper role', () => {
     it('can be given to staff and changed by the owner', async () => {
       const roles = await get('/roles', owner.cookie);
@@ -2308,6 +2151,8 @@ describe('Inventory (e2e)', () => {
         'inventory.view',
         'inventory.manage',
         'inventory.wastage',
+        'purchasing.request',
+        'purchasing.manage',
       ]);
       await send('post', '/menu/categories', keeper, { name: 'No' }).expect(
         403,

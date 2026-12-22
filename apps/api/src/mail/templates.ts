@@ -111,3 +111,43 @@ export function emailVerificationEmail(
     }),
   };
 }
+
+export function purchaseOrderEmail(
+  to: string,
+  order: {
+    number: string;
+    buyer: string;
+    outlet: string;
+    supplier: string;
+    total: string;
+    expectedOn: string | null;
+    sender: string | null;
+  },
+  pdf: Buffer,
+): Email {
+  return {
+    to,
+    subject: `Purchase order ${order.number} from ${order.buyer}`,
+    ...render({
+      heading: `Purchase order ${order.number}`,
+      paragraphs: [
+        `Hello ${order.supplier},`,
+        `Please find attached purchase order ${order.number} from ${order.buyer} (${order.outlet}), for a total of ${order.total}.`,
+        ...(order.expectedOn
+          ? [`We would like the delivery by ${order.expectedOn}.`]
+          : []),
+        'Please quote the order number on your invoice.',
+      ],
+      footnote: order.sender
+        ? `Sent by ${order.sender}. Reply to the restaurant directly with any question about this order.`
+        : undefined,
+    }),
+    attachments: [
+      {
+        filename: `${order.number.replace(/[^A-Za-z0-9-]+/g, '-')}.pdf`,
+        content: pdf,
+        contentType: 'application/pdf',
+      },
+    ],
+  };
+}

@@ -441,6 +441,40 @@ export class CatalogService {
           );
         }
       }
+      const leaving =
+        (input.status === 'inactive' && row.status === 'active') ||
+        baseUnit !== row.base_unit;
+      if (leaving && !input.confirmRecipes) {
+        const recipes = await trx
+          .selectFrom('recipe_lines as l')
+          .innerJoin('recipes as r', 'r.id', 'l.recipe_id')
+          .select('r.name')
+          .where('l.item_id', '=', itemId)
+          .where('r.status', '=', 'active')
+          .orderBy('r.name')
+          .execute();
+        if (recipes.length > 0 && baseUnit !== row.base_unit) {
+          throw new ApiException(
+            409,
+            'ITEM_IN_RECIPES',
+            `The unit cannot change while recipes use ${row.name}: ${recipes.map((r) => r.name).join(', ')}.`,
+            [
+              {
+                field: 'baseUnit',
+                message: 'Recipes use this item in its present unit.',
+              },
+            ],
+          );
+        }
+        if (recipes.length > 0) {
+          throw new ApiException(
+            409,
+            'ITEM_IN_RECIPES',
+            `${row.name} is used in these recipes: ${recipes.map((r) => r.name).join(', ')}. Their stock deduction and cost will be wrong until the recipes are changed.`,
+            recipes.map((r) => ({ field: 'status', message: r.name })),
+          );
+        }
+      }
       let purchase: { unit: string | null; pack: string | null } | undefined;
       if (input.purchaseUnit !== undefined || baseUnit !== row.base_unit) {
         const wanted =

@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormAlert } from "@/components/ui/form-alert";
+import { ApiError } from "@/lib/api-client";
 import { SelectField } from "@/components/ui/select-field";
 import { TextField } from "@/components/ui/text-field";
 import { can, readFormError } from "@/lib/auth";
@@ -170,6 +171,8 @@ function ItemDialog({ item, categories, onSaved, onClose }: { item: Item | undef
   const [message, setMessage] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /** Recipes in use that list the item, when switching it off was stopped for them. */
+  const [inRecipes, setInRecipes] = useState<string[]>();
   const locked = current?.hasMovements ?? false;
   const existing = current?.packUnits ?? [];
 
@@ -233,6 +236,23 @@ function ItemDialog({ item, categories, onSaved, onClose }: { item: Item | undef
     }
   };
 
+  const switchItem = async (sure: boolean) => {
+    if (!current) return;
+    const off = current.status === "active";
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await updateItem(current.id, { status: off ? "inactive" : "active", confirmRecipes: sure || undefined });
+      onSaved(`${current.name} switched ${off ? "off" : "on"}.`);
+    } catch (caught) {
+      // Recipes still use it: say which, and let the person decide.
+      if (caught instanceof ApiError && caught.code === "ITEM_IN_RECIPES") setInRecipes(caught.details.map((detail) => detail.message));
+      else fail(caught);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const purchaseOptions = [...STANDARD[baseUnit].map((unit) => ({ value: unit, label: unitName(unit) })), ...existing.filter((pack) => pack.status === "active").map((pack) => ({ value: pack.id, label: `${pack.name} (${holdsText(pack.factor, baseUnit)})` })), ...packs.filter((pack) => pack.name.trim()).map((pack) => ({ value: pack.name.trim(), label: pack.name.trim() }))];
   const check = "flex cursor-pointer items-start gap-3 rounded-control border border-line p-3 has-[:checked]:border-brand has-[:checked]:bg-brand-soft has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60";
 
@@ -251,7 +271,7 @@ function ItemDialog({ item, categories, onSaved, onClose }: { item: Item | undef
             </Button>
           )}
           {current && (
-            <Button variant="secondary" size="lg" className={locked ? "sm:mr-auto" : undefined} disabled={busy} onClick={() => void act(() => updateItem(current.id, { status: current.status === "active" ? "inactive" : "active" }), `${current.name} switched ${current.status === "active" ? "off" : "on"}.`)}>
+            <Button variant="secondary" size="lg" className={locked ? "sm:mr-auto" : undefined} disabled={busy} onClick={() => void switchItem(false)}>
               {current.status === "active" ? "Switch off" : "Switch on"}
             </Button>
           )}
@@ -266,6 +286,23 @@ function ItemDialog({ item, categories, onSaved, onClose }: { item: Item | undef
     >
       <form id="inventory-item-form" onSubmit={(event) => void save(event)} noValidate className="space-y-4 pb-1">
         {message && <FormAlert message={message} />}
+        {inRecipes && current && (
+          <div role="alert" className="rounded-control border border-warning/30 bg-warning-soft p-3 text-sm text-ink">
+            <p className="font-medium">
+              {current.name} is used in {inRecipes.length === 1 ? "this recipe" : `these ${inRecipes.length} recipes`}
+            </p>
+            <p className="mt-1 text-muted">{inRecipes.join(", ")}</p>
+            <p className="mt-1">If you switch it off, selling these dishes will still take it from stock until you change the recipes.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => setInRecipes(undefined)}>
+                Keep it on
+              </Button>
+              <Button className="bg-danger hover:bg-danger/90" loading={busy} onClick={() => void switchItem(true)}>
+                Switch off anyway
+              </Button>
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
           <TextField label="Name" value={name} onChange={(event) => (setName(event.target.value), clear("name"))} error={fields.name} maxLength={80} placeholder="For example Basmati rice" autoFocus={!current} />
           <TextField label="Code" optional={!current} value={code} onChange={(event) => (setCode(event.target.value), clear("code"))} error={fields.code} maxLength={20} hint={current ? undefined : "Left empty, one is given."} />

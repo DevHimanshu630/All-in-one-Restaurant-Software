@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MenuModule } from '../menu/menu.module.js';
 import { OutletsModule } from '../outlets/outlets.module.js';
+import { RecipesModule } from '../recipes/recipes.module.js';
 import { BillsController, OutletBillsController } from './bills.controller.js';
 import { BillHistoryService } from './bill-history.service.js';
 import { BillsService } from './bills.service.js';
@@ -15,7 +16,7 @@ import {
 import { PrintersService } from './printers.service.js';
 
 @Module({
-  imports: [OutletsModule, MenuModule],
+  imports: [OutletsModule, MenuModule, RecipesModule],
   controllers: [
     OutletBillsController,
     BillsController,

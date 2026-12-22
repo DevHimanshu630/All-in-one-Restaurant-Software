@@ -77,6 +77,18 @@ const sharedShape = {
     .int({ error: 'Enter whole days.' })
     .min(1, { error: 'Enter 1 or more.' })
     .max(90, { error: 'Enter 90 or less.' }),
+  /** A dish whose ingredients cost more than this share of its price is marked. */
+  foodCostTargetPercent: z
+    .number({ error: 'Enter a percentage.' })
+    .int({ error: 'Enter a whole percentage.' })
+    .min(1, { error: 'Enter 1 or more.' })
+    .max(100, { error: 'Enter 100 or less.' }),
+  /** The largest purchase order a manager may approve, in paise. 0 for no limit. */
+  purchaseApprovalLimitPaise: z
+    .number({ error: 'Enter an amount.' })
+    .int({ error: 'Use at most two decimal places.' })
+    .min(0, { error: 'Enter 0 or more.' })
+    .max(10_000_000_00, { error: 'This amount is too large.' }),
 };
 
 const billPrefix = z
@@ -117,6 +129,8 @@ export const BUILT_IN_SETTINGS: SharedSettings = {
   kitchenTargetMinutes: 15,
   kotPrinting: false,
   expiryWarningDays: 7,
+  foodCostTargetPercent: 35,
+  purchaseApprovalLimitPaise: 50_000_00,
 };
 
 /** Every field optional; `null` puts a setting back to its default. */

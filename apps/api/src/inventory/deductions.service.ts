@@ -18,11 +18,22 @@ export interface Ingredient {
   itemId: string;
   /** In the item's base unit. */
   quantity: string;
+  /** Written on the movement: "Instead of Sunflower oil". */
+  note?: string | null;
 }
 export interface SaleLine {
-  /** The order line that was sold. Each one is deducted once. */
-  orderItemId: string;
+  /** The bill line that was sold. Each one is deducted once. */
+  billLineId: string;
+  menuItemId: string;
+  variantId: string | null;
+  /** The dish as it is written on the bill. */
+  name: string;
+  quantity: number;
+  /** The recipes and versions the ingredients were worked out from. */
+  recipes: unknown[];
+  /** Empty with `noRecipe` for a dish that has no recipe. */
   ingredients: Ingredient[];
+  noRecipe?: boolean;
 }
 
 const MAX_ATTEMPTS = 5;
@@ -32,7 +43,8 @@ const EVERY_MS = 5000;
  * Takes ingredients out of stock for what was sold.
  *
  * Billing only writes down what should be deducted (`request`), in its own
- * transaction, which is quick and cannot fail for a stock reason. The stock
+ * transaction, which is quick and cannot fail for a stock reason. What to
+ * deduct comes from the recipes (`SaleStockService`). The stock
  * is changed a moment later by `process`, which runs on a timer, tries again
  * when something goes wrong and never deducts the same order line twice.
  */
@@ -72,14 +84,22 @@ export class DeductionsService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Notes what to deduct for a sale. Call it in the transaction that
-   * completes the sale. Asking again for the same order line does nothing.
+   * issues the bill. Asking again for the same bill line does nothing. A
+   * dish with no recipe is noted too, so it can be listed and put right.
    */
   async request(
     trx: Trx,
     actor: Actor,
-    sale: { outletId: string; orderId: string; lines: SaleLine[] },
+    sale: {
+      outletId: string;
+      billId: string;
+      businessDate: string | null;
+      lines: SaleLine[];
+    },
   ): Promise<void> {
-    const lines = sale.lines.filter((line) => line.ingredients.length > 0);
+    const lines = sale.lines.filter(
+      (line) => line.ingredients.length > 0 || line.noRecipe,
+    );
     if (lines.length === 0) return;
     await trx
       .insertInto('stock_deductions')
@@ -87,31 +107,62 @@ export class DeductionsService implements OnModuleInit, OnModuleDestroy {
         lines.map((line) => ({
           tenant_id: actor.tenantId,
           outlet_id: sale.outletId,
-          order_id: sale.orderId,
-          order_item_id: line.orderItemId,
+          bill_id: sale.billId,
+          bill_line_id: line.billLineId,
+          menu_item_id: line.menuItemId,
+          variant_id: line.variantId,
+          name: line.name,
+          quantity: line.quantity,
+          recipes: JSON.stringify(line.recipes),
           ingredients: JSON.stringify(line.ingredients),
+          status:
+            line.ingredients.length === 0
+              ? ('no_recipe' as const)
+              : ('pending' as const),
+          last_error:
+            line.ingredients.length === 0 ? 'This dish has no recipe.' : null,
+          business_date: sale.businessDate,
           created_by: actor.userId,
         })),
       )
-      .onConflict((oc) => oc.column('order_item_id').doNothing())
+      .onConflict((oc) => oc.column('bill_line_id').doNothing())
       .execute();
   }
 
-  /** Puts the ingredients back when a sale is cancelled or refunded. */
-  async cancel(trx: Trx, orderItemIds: string[]): Promise<void> {
-    if (orderItemIds.length === 0) return;
+  /** Puts the ingredients back when a bill is cancelled. */
+  async cancel(trx: Trx, billId: string): Promise<void> {
     // Not deducted yet: there is nothing to put back.
     await trx
       .updateTable('stock_deductions')
       .set({ status: 'reversed', reversed_at: sql`now()` })
-      .where('order_item_id', 'in', orderItemIds)
-      .where('status', 'in', ['pending', 'failed'])
+      .where('bill_id', '=', billId)
+      .where('status', 'in', ['pending', 'failed', 'no_recipe'])
       .execute();
     await trx
       .updateTable('stock_deductions')
       .set({ reverse_requested: true })
-      .where('order_item_id', 'in', orderItemIds)
+      .where('bill_id', '=', billId)
       .where('status', '=', 'done')
+      .execute();
+  }
+
+  /** Gives a deduction that failed, or had no recipe, new ingredients to try with. */
+  async retry(
+    trx: Trx,
+    id: string,
+    line: Pick<SaleLine, 'ingredients' | 'recipes'>,
+  ): Promise<void> {
+    await trx
+      .updateTable('stock_deductions')
+      .set({
+        ingredients: JSON.stringify(line.ingredients),
+        recipes: JSON.stringify(line.recipes),
+        status: 'pending',
+        attempts: 0,
+        last_error: null,
+      })
+      .where('id', '=', id)
+      .where('status', 'in', ['failed', 'no_recipe'])
       .execute();
   }
 
@@ -177,20 +228,26 @@ export class DeductionsService implements OnModuleInit, OnModuleDestroy {
         .executeTakeFirst();
       if (!job) return false;
       const actor: Actor = { tenantId, userId: job.created_by };
+      const bill = await trx
+        .selectFrom('bills')
+        .select('invoice_number')
+        .where('id', '=', job.bill_id)
+        .executeTakeFirst();
       const source = {
-        type: 'order',
-        id: job.order_id,
-        lineId: job.order_item_id,
-        ref: 'Sale',
+        type: 'bill',
+        id: job.bill_id,
+        lineId: job.bill_line_id,
+        ref: bill?.invoice_number ? `Bill ${bill.invoice_number}` : 'Sale',
       };
       if (job.status === 'pending') {
         const ingredients = job.ingredients as Ingredient[];
+        let cost = 0;
         // Always in the same order, so two sales of the same dishes never wait on each other.
         for (const ingredient of [...ingredients].sort((a, b) =>
           a.itemId.localeCompare(b.itemId),
         )) {
           if (milli(ingredient.quantity) <= 0) continue;
-          await this.ledger.post(trx, actor, {
+          const made = await this.ledger.post(trx, actor, {
             outletId: job.outlet_id,
             itemId: ingredient.itemId,
             type: 'sale',
@@ -199,11 +256,18 @@ export class DeductionsService implements OnModuleInit, OnModuleDestroy {
             // The dish was sold, whatever the stock screen says.
             allowNegative: true,
             skipExpired: true,
+            note: ingredient.note ?? null,
           });
+          for (const movement of made) cost -= Number(movement.value_paise);
         }
         await trx
           .updateTable('stock_deductions')
-          .set({ status: 'done', processed_at: sql`now()`, last_error: null })
+          .set({
+            status: 'done',
+            processed_at: sql`now()`,
+            last_error: null,
+            cost_paise: cost,
+          })
           .where('id', '=', id)
           .execute();
         return true;
@@ -212,8 +276,8 @@ export class DeductionsService implements OnModuleInit, OnModuleDestroy {
         const movements = await trx
           .selectFrom('stock_movements')
           .selectAll()
-          .where('source_type', '=', 'order')
-          .where('source_line_id', '=', job.order_item_id)
+          .where('source_type', '=', 'bill')
+          .where('source_line_id', '=', job.bill_line_id)
           .where('reverses_id', 'is', null)
           .orderBy('seq')
           .execute();
@@ -221,7 +285,7 @@ export class DeductionsService implements OnModuleInit, OnModuleDestroy {
           trx,
           actor,
           movements,
-          'Sale cancelled',
+          'Bill cancelled',
           true,
         );
         await trx

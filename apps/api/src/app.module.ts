@@ -8,6 +8,8 @@ import { ConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InventoryModule } from './inventory/inventory.module.js';
+import { PurchasingModule } from './purchasing/purchasing.module.js';
+import { RecipesModule } from './recipes/recipes.module.js';
 import { KitchenModule } from './kitchen/kitchen.module.js';
 
 import { MailModule } from './mail/mail.module.js';
@@ -48,6 +50,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     OrdersModule,
     KitchenModule,
     InventoryModule,
+    RecipesModule,
+    PurchasingModule,
   ],
 })
 export class AppModule {}

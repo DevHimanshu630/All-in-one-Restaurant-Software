@@ -736,7 +736,9 @@ export type MovementType =
   | 'adjustment'
   | 'transfer_out'
   | 'transfer_in'
-  | 'count';
+  | 'count'
+  | 'production_in'
+  | 'production_out';
 
 export interface InventoryCategoriesTable {
   id: Generated<string>;
@@ -901,6 +903,7 @@ export interface PurchasesTable {
   cancelled_by: string | null;
   cancelled_at: NullableTimestamp;
   cancel_reason: string | null;
+  supplier_id: string | null;
 }
 
 export interface PurchaseLinesTable {
@@ -1034,10 +1037,10 @@ export interface StockDeductionsTable {
   id: Generated<string>;
   tenant_id: string;
   outlet_id: string;
-  order_id: string;
-  order_item_id: string;
+  bill_id: string;
+  bill_line_id: string;
   ingredients: Json;
-  status: Generated<'pending' | 'done' | 'failed' | 'reversed'>;
+  status: Generated<'pending' | 'done' | 'failed' | 'reversed' | 'no_recipe'>;
   reverse_requested: Generated<boolean>;
   attempts: Generated<number>;
   last_error: string | null;
@@ -1045,6 +1048,269 @@ export interface StockDeductionsTable {
   created_at: Timestamp;
   processed_at: NullableTimestamp;
   reversed_at: NullableTimestamp;
+  menu_item_id: string | null;
+  variant_id: string | null;
+  name: string | null;
+  quantity: number | null;
+  recipes: Json;
+  cost_paise: ColumnType<
+    string | null,
+    string | number | null | undefined,
+    string | number | null
+  >;
+  business_date: NullableDateText;
+}
+
+// --- Recipes and purchasing ---------------------------------------------------
+
+export type RecipeKind = 'dish' | 'addon' | 'preparation';
+export type RecipeStatus = 'draft' | 'active' | 'archived' | 'superseded';
+
+export interface RecipesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  lineage_id: Generated<string>;
+  version: Generated<number>;
+  kind: RecipeKind;
+  menu_item_id: string | null;
+  variant_id: string | null;
+  modifier_option_id: string | null;
+  item_id: string | null;
+  name: string;
+  status: Generated<RecipeStatus>;
+  multiplier: NullableNumeric;
+  yield_quantity: Numeric;
+  yield_entered: NullableNumeric;
+  yield_unit: string | null;
+  loss_pct: Numeric;
+  made_to_order: Generated<boolean>;
+  note: string | null;
+  created_by: string | null;
+  created_at: Timestamp;
+  updated_by: string | null;
+  updated_at: Timestamp;
+}
+
+export interface RecipeLinesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  recipe_id: string;
+  position: number;
+  item_id: string;
+  quantity: Numeric;
+  entered_quantity: Numeric;
+  entered_unit: string;
+  wastage_pct: Numeric;
+  optional: Generated<boolean>;
+}
+
+export interface ItemSubstitutesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  item_id: string;
+  substitute_item_id: string;
+  ratio: Numeric;
+  priority: Generated<number>;
+  created_by: string | null;
+  created_at: Timestamp;
+}
+
+export interface OutletSubstitutionsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  item_id: string;
+  substitute_item_id: string;
+  ratio: Numeric;
+  started_at: Timestamp;
+  started_by: string | null;
+  ends_at: NullableTimestamp;
+  ended_at: NullableTimestamp;
+  ended_by: string | null;
+  note: string | null;
+}
+
+export interface RecipeCostHistoryTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  lineage_id: string;
+  recipe_id: string;
+  old_cost: NullableNumeric;
+  new_cost: NullableNumeric;
+  complete: boolean;
+  cause: 'purchase' | 'recipe' | 'first';
+  cause_item_id: string | null;
+  price_paise: number | null;
+  food_cost_pct: NullableNumeric;
+  above_target: Generated<boolean>;
+  created_at: Timestamp;
+}
+
+export interface RecipeCostQueueTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string | null;
+  item_id: string | null;
+  lineage_id: string | null;
+  cause: string;
+  attempts: Generated<number>;
+  created_at: Timestamp;
+}
+
+export interface ProductionsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  number: number;
+  recipe_id: string;
+  item_id: string;
+  batches: Numeric;
+  expected_quantity: Numeric;
+  quantity: Numeric;
+  cost_paise: BigIntDefault;
+  status: Generated<'posted' | 'reversed'>;
+  note: string | null;
+  created_by: string | null;
+  created_at: Timestamp;
+  reversed_by: string | null;
+  reversed_at: NullableTimestamp;
+  reverse_reason: string | null;
+}
+
+export interface SuppliersTable {
+  id: Generated<string>;
+  tenant_id: string;
+  name: string;
+  code: string;
+  gstin: string | null;
+  pan: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  city: string | null;
+  state_code: string | null;
+  pin_code: string | null;
+  payment_terms_days: number | null;
+  note: string | null;
+  status: Generated<ActiveStatus>;
+  created_by: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface SupplierContactsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  supplier_id: string;
+  name: string;
+  role: string | null;
+  phone: string | null;
+  whatsapp: string | null;
+  email: string | null;
+  is_primary: Generated<boolean>;
+  receives_orders: Generated<boolean>;
+  created_at: Timestamp;
+}
+
+export type PurchaseOrderStatus =
+  'draft' | 'pending' | 'approved' | 'rejected' | 'sent' | 'cancelled';
+
+export interface PurchaseOrdersTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  number: string;
+  fy: string;
+  seq: number;
+  supplier_id: string;
+  supplier: Json;
+  status: Generated<PurchaseOrderStatus>;
+  expected_on: NullableDateText;
+  note: string | null;
+  subtotal_paise: BigIntDefault;
+  tax_paise: BigIntDefault;
+  total_paise: BigIntDefault;
+  created_by: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  submitted_by: string | null;
+  submitted_at: NullableTimestamp;
+  decided_by: string | null;
+  decided_at: NullableTimestamp;
+  decision_note: string | null;
+  sent_at: NullableTimestamp;
+  sent_by: string | null;
+  sent_to: string | null;
+  cancelled_by: string | null;
+  cancelled_at: NullableTimestamp;
+  cancel_reason: string | null;
+}
+
+export interface PurchaseOrderLinesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  purchase_order_id: string;
+  position: number;
+  item_id: string;
+  quantity: Numeric;
+  entered_quantity: Numeric;
+  entered_unit: string;
+  pack_unit_id: string | null;
+  price_paise: BigIntColumn;
+  amount_paise: BigIntColumn;
+  gst_rate: Numeric;
+  tax_paise: BigIntDefault;
+}
+
+export interface PurchaseOrderSequencesTable {
+  tenant_id: string;
+  fy: string;
+  last_seq: number;
+}
+
+export interface PurchaseOrderEventsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  purchase_order_id: string;
+  type: string;
+  detail: Json;
+  created_by: string | null;
+  created_at: Timestamp;
+}
+
+export type RequisitionStatus =
+  'draft' | 'submitted' | 'approved' | 'rejected' | 'converted';
+
+export interface PurchaseRequisitionsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  number: number;
+  status: Generated<RequisitionStatus>;
+  needed_on: NullableDateText;
+  note: string | null;
+  created_by: string | null;
+  created_at: Timestamp;
+  submitted_at: NullableTimestamp;
+  decided_by: string | null;
+  decided_at: NullableTimestamp;
+  decision_note: string | null;
+  purchase_order_id: string | null;
+  converted_by: string | null;
+  converted_at: NullableTimestamp;
+}
+
+export interface PurchaseRequisitionLinesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  requisition_id: string;
+  position: number;
+  item_id: string;
+  quantity: Numeric;
+  entered_quantity: Numeric;
+  entered_unit: string;
+  pack_unit_id: string | null;
+  note: string | null;
 }
 
 export interface Database {
@@ -1107,4 +1373,19 @@ export interface Database {
   stock_transfers: StockTransfersTable;
   stock_transfer_lines: StockTransferLinesTable;
   stock_deductions: StockDeductionsTable;
+  recipes: RecipesTable;
+  recipe_lines: RecipeLinesTable;
+  item_substitutes: ItemSubstitutesTable;
+  outlet_substitutions: OutletSubstitutionsTable;
+  recipe_cost_history: RecipeCostHistoryTable;
+  recipe_cost_queue: RecipeCostQueueTable;
+  productions: ProductionsTable;
+  suppliers: SuppliersTable;
+  supplier_contacts: SupplierContactsTable;
+  purchase_orders: PurchaseOrdersTable;
+  purchase_order_lines: PurchaseOrderLinesTable;
+  purchase_order_sequences: PurchaseOrderSequencesTable;
+  purchase_order_events: PurchaseOrderEventsTable;
+  purchase_requisitions: PurchaseRequisitionsTable;
+  purchase_requisition_lines: PurchaseRequisitionLinesTable;
 }

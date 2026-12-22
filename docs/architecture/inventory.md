@@ -36,7 +36,7 @@ All have `tenant_id` and row-level security. Items and categories belong to the 
 
 `LedgerService.post` is the only code that writes `stock_movements` and `stock_balances`. Every module calls it inside its own transaction.
 
-- Movement types: `opening`, `purchase`, `sale`, `wastage`, `adjustment`, `transfer_out`, `transfer_in`, `count`.
+- Movement types: `opening`, `purchase`, `sale`, `wastage`, `adjustment`, `transfer_out`, `transfer_in`, `count`, and `production_in` and `production_out` for preparations made in the kitchen (see [recipes](recipes.md)).
 - Every movement names its source (`source_type`, `source_id`, and the line where there is one). The database refuses a movement without one.
 - **Movements are never updated or deleted.** A database trigger refuses both. A mistake is corrected by a reversing movement that points at the one it undoes (`reverses_id`).
 - The balance row is locked while a movement is posted, so two movements at the same moment both apply.
@@ -107,13 +107,13 @@ Switched on per item. Expiry tracking includes batch tracking.
 
 ## Deducting ingredients for sales
 
-`DeductionsService` is the inventory half of "stock goes down when a dish is sold". The other half, knowing which ingredients a dish uses, comes with recipes.
+`DeductionsService` is the inventory half of "stock goes down when a dish is sold". The other half, knowing which ingredients a dish uses, is [recipes](recipes.md).
 
-- `request` is called in the transaction that completes a sale. It only writes down what to deduct, so billing is not slowed and cannot fail for a stock reason.
-- `process` runs every few seconds, posts one `sale` movement per ingredient traced to the order line, and marks the request done. Several servers can run it at once.
-- Each order line is deducted once, however often it is requested.
-- `cancel` puts the ingredients back with reversing movements when a sale is cancelled or refunded.
-- A request that fails is tried five times, then marked `failed` and left for a person.
+- `request` is called in the transaction that issues a bill. It only writes down what to deduct, so billing is not slowed and cannot fail for a stock reason. A dish with no recipe is written down too, with the status `no_recipe`.
+- `process` runs every few seconds, posts one `sale` movement per ingredient traced to the bill and the bill line, records what they cost, and marks the request done. Several servers can run it at once.
+- Each bill line is deducted once, however often it is requested.
+- `cancel` puts back what a bill took, once, when the bill is cancelled.
+- A deduction that fails is tried again; after five attempts it is marked `failed` and waits for a person. `retry` gives it, or a `no_recipe` one, new ingredients to try with.
 
 ## Permissions
 

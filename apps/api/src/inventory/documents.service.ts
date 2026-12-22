@@ -77,6 +77,7 @@ export interface PurchaseLine {
   expiryOn: string | null;
 }
 export interface Purchase {
+  supplierId: string | null;
   id: string;
   outletId: string;
   number: number;
@@ -437,6 +438,19 @@ export class DocumentsService {
       if (input.billDate > today) {
         throw fieldError('billDate', 'The bill date cannot be in the future.');
       }
+      const supplier = input.supplierId
+        ? await trx
+            .selectFrom('suppliers')
+            .select(['id', 'name', 'gstin', 'status'])
+            .where('id', '=', input.supplierId)
+            .executeTakeFirst()
+        : undefined;
+      if (input.supplierId && !supplier) {
+        throw fieldError('supplierId', 'This supplier does not exist.');
+      }
+      if (supplier && supplier.status !== 'active') {
+        throw fieldError('supplierId', `${supplier.name} is switched off.`);
+      }
       const number = await this.ledger.nextNumber(
         trx,
         actor.tenantId,
@@ -449,8 +463,9 @@ export class DocumentsService {
           tenant_id: actor.tenantId,
           outlet_id: outletId,
           number,
-          supplier_name: input.supplierName ?? null,
-          supplier_gstin: input.supplierGstin ?? null,
+          supplier_id: supplier?.id ?? null,
+          supplier_name: supplier?.name ?? input.supplierName ?? null,
+          supplier_gstin: supplier?.gstin ?? input.supplierGstin ?? null,
           bill_number: input.billNumber ?? null,
           bill_date: input.billDate,
           note: input.note ?? null,
@@ -538,7 +553,17 @@ export class DocumentsService {
             unit_cost: unitCost,
             price_paise: line.pricePaise,
             unit: measured.entered.unit,
-            supplier_name: input.supplierName ?? null,
+            supplier_name: supplier?.name ?? input.supplierName ?? null,
+          })
+          .execute();
+        // The cost of every recipe that uses the item is worked out again.
+        await trx
+          .insertInto('recipe_cost_queue')
+          .values({
+            tenant_id: actor.tenantId,
+            outlet_id: outletId,
+            item_id: item.id,
+            cause: 'purchase',
           })
           .execute();
       }
@@ -662,6 +687,20 @@ export class DocumentsService {
         })
         .where('id', '=', purchaseId)
         .execute();
+      const touched = [...new Set(movements.map((m) => m.item_id))];
+      if (touched.length > 0) {
+        await trx
+          .insertInto('recipe_cost_queue')
+          .values(
+            touched.map((itemId) => ({
+              tenant_id: actor.tenantId,
+              outlet_id: row.outlet_id,
+              item_id: itemId,
+              cause: 'purchase',
+            })),
+          )
+          .execute();
+      }
       await this.ledger.audit(trx, actor, 'inventory.purchase_cancelled', {
         outletId: row.outlet_id,
         purchaseId,
@@ -722,6 +761,7 @@ export class DocumentsService {
       id: row.id,
       outletId: row.outlet_id,
       number: row.number,
+      supplierId: row.supplier_id,
       supplierName: row.supplier_name,
       supplierGstin: row.supplier_gstin,
       billNumber: row.bill_number,

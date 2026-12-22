@@ -34,6 +34,7 @@ import type {
   PrintResult,
   Seller,
 } from './bills.schemas.js';
+import { SaleStockService } from '../recipes/sale-stock.service.js';
 import { financialYear, invoiceNumber } from './invoice-number.js';
 import { type ModifierSnapshot, resolveMenuLine } from './menu-line.js';
 
@@ -133,6 +134,7 @@ export class BillsService {
     private readonly outletSettings: OutletSettingsService,
     private readonly outletMenu: OutletMenuService,
     private readonly realtime: RealtimeService,
+    private readonly saleStock: SaleStockService,
   ) {}
 
   async create(
@@ -577,6 +579,7 @@ export class BillsService {
         .where('id', '=', billId)
         .returningAll()
         .executeTakeFirstOrThrow();
+      await this.saleStock.cancelled(trx, billId);
       await this.audit(trx, actor, 'bill.cancelled', {
         billId,
         outletId: bill.outlet_id,
@@ -853,6 +856,8 @@ export class BillsService {
     if (issued.status === 'paid') {
       await this.completeOrderIfServed(trx, actor, issued);
     }
+    // The sale is made: its ingredients leave the stock.
+    await this.saleStock.sold(trx, actor, issued);
     await this.audit(trx, actor, 'bill.issued', {
       billId: bill.id,
       outletId: outlet.id,
