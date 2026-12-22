@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useSession } from "@/components/session/session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,12 +15,107 @@ import { whenText } from "@/lib/cash-register";
 import { cn } from "@/lib/cn";
 import { cancelPurchase, createPurchase, dateText, enteredText, getPurchase, listPurchases, type Purchase } from "@/lib/inventory";
 import { formatInr } from "@/lib/money";
+import { listActiveSuppliers, type Supplier } from "@/lib/purchasing";
 import { type DraftLine, emptyLine, lineAmount, type LineProblems, LinesEditor, withoutProblems, lineTax, readLines, serverLineProblems } from "./lines";
 import { Empty, InventoryPage, Loaded, Notice, Pager, Panel, type Period, PeriodFilter, periodProblem, SearchBox, Table, td, tdRight, th, thRight, useDebounced, useLoad } from "./shared";
+
+/**
+ * The supplier of a purchase: one from the supplier list, or a name typed in
+ * for a one-off buy such as the local market. Without access to the list it
+ * is a plain text box.
+ */
+function SupplierBox({ suppliers, text, picked, onText, onPick }: { suppliers: Supplier[]; text: string; picked: Supplier | undefined; onText: (text: string) => void; onPick: (supplier: Supplier) => void }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [cursor, setCursor] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const wanted = text.trim().toLowerCase();
+  const options = picked ? [] : suppliers.filter((supplier) => wanted === "" || `${supplier.name} ${supplier.code}`.toLowerCase().includes(wanted)).slice(0, 8);
+  const showing = open && options.length > 0;
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: PointerEvent) => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [open]);
+
+  const pick = (supplier: Supplier) => {
+    onPick(supplier);
+    setOpen(false);
+  };
+  return (
+    <div ref={box} className="relative">
+      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-ink">
+        Supplier<span className="font-normal text-muted"> (optional)</span>
+      </label>
+      <div className="flex h-11 items-center rounded-control border border-line bg-surface transition-colors focus-within:border-brand focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-brand hover:border-muted/60">
+        <input
+          id={id}
+          role={suppliers.length > 0 ? "combobox" : undefined}
+          aria-expanded={suppliers.length > 0 ? showing : undefined}
+          aria-controls={suppliers.length > 0 ? `${id}-list` : undefined}
+          aria-autocomplete={suppliers.length > 0 ? "list" : undefined}
+          aria-describedby={`${id}-hint`}
+          autoComplete="off"
+          maxLength={80}
+          value={text}
+          placeholder={suppliers.length > 0 ? "Choose from the list, or type a name" : "For example the local market"}
+          onFocus={() => setOpen(true)}
+          onChange={(event) => {
+            onText(event.target.value);
+            setOpen(true);
+            setCursor(0);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" && options.length > 0) {
+              event.preventDefault();
+              setOpen(true);
+              setCursor((at) => Math.min(at + 1, options.length - 1));
+            } else if (event.key === "ArrowUp" && showing) {
+              event.preventDefault();
+              setCursor((at) => Math.max(at - 1, 0));
+            } else if (event.key === "Enter" && showing && options[cursor]) {
+              event.preventDefault();
+              pick(options[cursor]);
+            } else if (event.key === "Escape" && showing) {
+              event.stopPropagation();
+              setOpen(false);
+            }
+          }}
+          className="h-full min-w-0 flex-1 rounded-control bg-transparent px-3 text-[15px] text-ink outline-none placeholder:text-muted/70"
+        />
+      </div>
+      <p id={`${id}-hint`} className="mt-1.5 text-sm text-muted">
+        {picked ? `From your supplier list · ${picked.code}` : suppliers.length > 0 && text.trim() !== "" ? "Not in your supplier list: saved as a name only." : suppliers.length > 0 ? "A name not in the list is saved as typed." : "\u00a0"}
+      </p>
+      {showing && (
+        <ul id={`${id}-list`} role="listbox" aria-label="Suppliers" className="absolute inset-x-0 top-[4.5rem] z-30 max-h-64 overflow-y-auto rounded-control border border-line bg-surface p-1 shadow-lg shadow-ink/10">
+          {options.map((supplier, index) => (
+            <li key={supplier.id} role="option" aria-selected={index === cursor}>
+              <button type="button" onClick={() => pick(supplier)} onPointerEnter={() => setCursor(index)} className={cn("flex w-full items-center justify-between gap-3 rounded-control px-3 py-2 text-left text-sm", index === cursor ? "bg-brand-soft text-brand-strong" : "text-ink")}>
+                <span className="min-w-0 truncate font-medium">{supplier.name}</span>
+                <span className="shrink-0 text-xs text-muted">
+                  {supplier.code}
+                  {supplier.gstin ? "" : " · Unregistered"}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 function PurchaseForm({ outletId, outletName, onSaved, onClose }: { outletId: string; outletName: string; onSaved: (purchase: Purchase) => void; onClose: () => void }) {
   const [supplierName, setSupplierName] = useState("");
   const [supplierGstin, setSupplierGstin] = useState("");
+  const [supplier, setSupplier] = useState<Supplier>();
+  // Someone who may not see the supplier list simply types the name.
+  const suppliers = useLoad("purchase-suppliers", (signal) => listActiveSuppliers(signal).catch(() => [] as Supplier[]));
   const [billNumber, setBillNumber] = useState("");
   const [billDate, setBillDate] = useState(istDate());
   const [note, setNote] = useState("");
@@ -46,8 +141,9 @@ function PurchaseForm({ outletId, outletName, onSaved, onClose }: { outletId: st
     setBusy(true);
     try {
       const purchase = await createPurchase(outletId, {
-        supplierName: supplierName.trim() || undefined,
-        supplierGstin: supplierGstin.trim() || undefined,
+        supplierId: supplier?.id,
+        supplierName: supplier ? undefined : supplierName.trim() || undefined,
+        supplierGstin: supplier ? undefined : supplierGstin.trim() || undefined,
         billNumber: billNumber.trim() || undefined,
         billDate,
         note: note.trim() || undefined,
@@ -92,12 +188,30 @@ function PurchaseForm({ outletId, outletName, onSaved, onClose }: { outletId: st
       <form id="purchase-form" onSubmit={(event) => void save(event)} noValidate className="space-y-4 pb-1">
         {message && <FormAlert message={message} />}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <TextField label="Supplier" optional value={supplierName} onChange={(event) => setSupplierName(event.target.value)} maxLength={80} placeholder="For example the local market" />
-          <TextField label="Supplier GSTIN" optional value={supplierGstin} onChange={(event) => setSupplierGstin(event.target.value.toUpperCase())} error={fields.supplierGstin} maxLength={15} />
+          <SupplierBox
+            suppliers={suppliers.data ?? []}
+            text={supplierName}
+            picked={supplier}
+            onText={(text) => {
+              setSupplierName(text);
+              // Typing over a chosen supplier lets go of it.
+              if (supplier) {
+                setSupplier(undefined);
+                setSupplierGstin("");
+              }
+            }}
+            onPick={(chosen) => {
+              setSupplier(chosen);
+              setSupplierName(chosen.name);
+              setSupplierGstin(chosen.gstin ?? "");
+              setFields((old) => ({ ...old, supplierGstin: "", supplierId: "" }));
+            }}
+          />
+          <TextField label="Supplier GSTIN" optional={!supplier} value={supplier && !supplier.gstin ? "Unregistered" : supplierGstin} readOnly={supplier !== undefined} onChange={(event) => setSupplierGstin(event.target.value.toUpperCase())} error={fields.supplierGstin || fields.supplierId || undefined} maxLength={15} />
           <TextField label="Bill number" optional value={billNumber} onChange={(event) => setBillNumber(event.target.value)} maxLength={40} />
           <TextField label="Bill date" type="date" value={billDate} max={istDate()} onChange={(event) => setBillDate(event.target.value)} error={fields.billDate} />
         </div>
-        <LinesEditor lines={lines} onChange={setLines} onTouch={(key, names) => setProblems((old) => withoutProblems(old, key, names))} problems={problems} price="required" gst />
+        <LinesEditor lines={lines} onChange={setLines} onTouch={(key, names) => (setProblems((old) => withoutProblems(old, key, names)), setMessage(undefined))} problems={problems} price="required" gst />
         <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_16rem]">
           <TextField label="Note" optional value={note} onChange={(event) => setNote(event.target.value)} maxLength={200} />
           <dl className="space-y-1 rounded-control border border-line bg-canvas/50 p-3 text-sm">

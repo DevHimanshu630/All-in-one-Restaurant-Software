@@ -190,6 +190,8 @@ export interface Purchase {
   lines?: PurchaseLine[];
 }
 export interface PurchaseInput {
+  /** A supplier from the list. Its name and GSTIN are then taken from it. */
+  supplierId?: string;
   supplierName?: string;
   supplierGstin?: string;
   billNumber?: string;

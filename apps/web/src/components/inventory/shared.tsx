@@ -247,7 +247,8 @@ export function SearchBox({ value, onChange, placeholder, label }: { value: stri
 /** A table that scrolls sideways on a narrow screen instead of squeezing. */
 export function Table({ label, head, children, foot }: { label: string; head: ReactNode; children: ReactNode; foot?: ReactNode }) {
   return (
-    <Panel className="overflow-x-auto print:overflow-visible print:border-0">
+    // `relative`: a visually hidden label in a far column must stay inside the scrolling box.
+    <Panel className="relative overflow-x-auto print:overflow-visible print:border-0">
       <table aria-label={label} className="w-full min-w-max border-collapse text-sm">
         <thead>
           <tr className="border-b border-line bg-canvas/60 text-left text-xs font-medium uppercase tracking-wide text-muted">{head}</tr>
