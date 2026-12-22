@@ -24,6 +24,26 @@ if (existsSync(rootEnv)) {
 }
 
 const nextConfig: NextConfig = {
+  // The browser tests build into their own folder, so running them does not
+  // disturb a development server that is using `.next`.
+  distDir: process.env.NEXT_DIST_DIR ?? ".next",
+  // Do not tell visitors which server software this is.
+  poweredByHeader: false,
+  // Headers on every page: never guess a file type, never show the app
+  // inside another site's frame (clickjacking), pass on only the site name
+  // when a link is followed, and keep camera, microphone and location off.
+  async headers() {
+    const always = [
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "X-Frame-Options", value: "DENY" },
+      { key: "Content-Security-Policy", value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+      { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+    ];
+    // Browsers that have seen the site once use HTTPS from then on.
+    const https = process.env.NODE_ENV === "production" ? [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }] : [];
+    return [{ source: "/:path*", headers: [...always, ...https] }];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

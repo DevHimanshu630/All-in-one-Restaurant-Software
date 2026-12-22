@@ -59,6 +59,12 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  // Limits on how often one address may sign in, sign up and so on. On
+  // everywhere except in automated tests, which sign in hundreds of times.
+  RATE_LIMIT: z.enum(['on', 'off']).optional(),
+  // How many proxies or load balancers stand in front of the API. Needed to
+  // read the real address of a visitor; 0 when the API is reached directly.
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
   // Web addresses allowed to call the API from a browser, separated by commas.
   CORS_ORIGINS: z
     .string()

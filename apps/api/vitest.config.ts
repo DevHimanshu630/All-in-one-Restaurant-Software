@@ -9,5 +9,11 @@ export default defineConfig({
     setupFiles: ['./src/config/load-env.ts'],
     root: './',
     include: ['**/*.spec.ts'],
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      exclude: ['src/database/migrations/**', 'src/**/*.spec.ts', 'src/main.ts'],
+      reporter: ['text-summary', 'html', 'json-summary'],
+    },
   },
 });
