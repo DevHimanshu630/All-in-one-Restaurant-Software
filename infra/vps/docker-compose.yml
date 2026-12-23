@@ -1,0 +1,104 @@
+# The whole product on one server, beside whatever else runs there.
+#
+#   docker compose --env-file .env up -d --build        (from this folder)
+#
+# Nothing here uses the server's ports 80, 443, 5432 or 6379. The database and
+# Redis are reachable only by the two applications, on a private network of
+# their own. The single door is the web app on 127.0.0.1:${WEB_PORT}, for the
+# server's own reverse proxy to pass visitors to (see docs/operations/vps-demo.md).
+name: rms-app
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rms
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?Set DB_OWNER_PASSWORD in .env}
+      POSTGRES_DB: rms
+    volumes:
+      - db:/var/lib/postgresql/data
+    networks: [inside]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rms -d rms"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks: [inside]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Brings the database up to date, then stops. The API waits for it.
+  migrate:
+    image: rms-api
+    build: { context: ../.., dockerfile: apps/api/Dockerfile }
+    command: ["node", "dist/database/migrate.js", "up"]
+    environment: &api-env
+      NODE_ENV: ${APP_ENV:-staging}
+      PORT: 4000
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      DATABASE_MIGRATION_URL: postgresql://rms:${DB_OWNER_PASSWORD}@postgres:5432/rms
+      DATABASE_URL: postgresql://rms_app:${DB_APP_PASSWORD:?Set DB_APP_PASSWORD in .env}@postgres:5432/rms
+      DATABASE_PLATFORM_URL: postgresql://rms_platform:${DB_PLATFORM_PASSWORD:?Set DB_PLATFORM_PASSWORD in .env}@postgres:5432/rms
+      REDIS_URL: redis://redis:6379
+      CORS_ORIGINS: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
+      WEB_URL: ${PUBLIC_URL}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-RMS <no-reply@rms.local>}
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_DIR: storage
+      SENTRY_DSN: ${SENTRY_DSN:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [inside]
+    restart: "no"
+
+  api:
+    image: rms-api
+    restart: unless-stopped
+    environment: *api-env
+    volumes:
+      # Menu photos and other uploads live here and survive every update.
+      - uploads:/repo/apps/api/storage
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    networks: [inside]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: ${API_MEMORY:-768m}
+
+  web:
+    image: rms-web
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${PUBLIC_URL}
+        NEXT_PUBLIC_APP_ENV: ${APP_ENV:-staging}
+        API_PROXY_TARGET: http://api:4000
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [inside]
+    ports:
+      # Only this machine can reach it; the reverse proxy passes visitors on.
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3100}:3000"
+    mem_limit: ${WEB_MEMORY:-768m}
+
+networks:
+  inside:
+
+volumes:
+  db:
+  uploads:
