@@ -115,11 +115,18 @@ In `.env` set `WEB_BIND=0.0.0.0`, `APP_ENV=development` and `PUBLIC_URL=http://<
 ## Update to the newest code
 
 ```bash
-cd /opt/rms && git pull
-cd infra/vps && docker compose --env-file .env up -d --build
+/opt/rms/infra/vps/deploy.sh          # the newest code of develop
 ```
 
-The database is migrated first; the applications restart only if that succeeds. The database and the photos are kept.
+The database is migrated first; the applications restart only if that succeeds. Then the health check is tried for two minutes; if it fails, the script says so and exits with an error. The database and the photos are kept. Every update is written to `/var/log/rms-deploy-history.log` with the versions, the time taken and who ran it.
+
+## Go back to the version before
+
+```bash
+/opt/rms/infra/vps/rollback.sh
+```
+
+Puts back the images that ran before the last update, in seconds and without building. The database is not touched. See [rollback.md](rollback.md) for when to use it.
 
 ## Back up
 

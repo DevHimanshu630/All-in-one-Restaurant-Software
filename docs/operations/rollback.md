@@ -23,7 +23,7 @@ A problem in one screen that has a workaround is fixed forward with a new releas
 ## Steps
 
 1. **Say so.** Post in the team channel: what is wrong, that a rollback is starting, and the time.
-2. **Deploy the previous version.** Run the production deployment workflow with the previous release's version. It is the same build that ran before, not a rebuild.
+2. **Deploy the previous version.** On the team's server: `infra/vps/rollback.sh`. It puts back the images that ran before the last update, without building. In production (once it exists): run the deployment workflow with the previous release's version. Either way it is the same build that ran before, not a rebuild.
 3. **Do not touch the database.** Migrations are written so the previous version works with the newer database (see the rule below). Do not run `db:rollback` in production.
 4. **Check.** `/api/v1/health` answers; the version shown in the application is the previous one; a test restaurant can sign in, make a bill and take a payment; the error rate is back to normal.
 5. **Check the data made in between.** Bills and orders created between the release and the rollback are still there. Open the last few bills of a pilot restaurant.
@@ -54,4 +54,5 @@ Rare: a migration or a bug has destroyed or corrupted data, and the previous ver
 
 | Date | Where | Time taken | Result |
 |---|---|---|---|
-| | Staging | | Not done yet: needs staging (RMS-330) and the production workflow (RMS-331) |
+| 23 Dec 2026 | The team's server copy | 5 seconds | Pass. `infra/vps/rollback.sh` put back the version that ran before; the health check passed; the older version was confirmed to be the one answering; a restaurant created between the update and the rollback was still there. Going forward again with `deploy.sh` took 10 seconds. |
+| | Production | | Not done yet: production does not exist (RMS-331) |

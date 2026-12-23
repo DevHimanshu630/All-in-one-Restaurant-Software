@@ -69,6 +69,7 @@ On a machine without the PostgreSQL 17 tools, set `PG_DOCKER_CONTAINER` to a run
 | Date | Where | Backup | Restore | Size | Result |
 |---|---|---|---|---|---|
 | 22 Dec 2026 | Developer machine, development database (20 restaurants, 76 tables) | 0.2 s | 0.5 s | 488 KB | Pass |
+| 23 Dec 2026 | The team's server copy, into a separate database on the same PostgreSQL (2 restaurants, 76 tables) | 0.8 s | 3.2 s | 360 KB | Pass |
 
 What the drill checked:
 
