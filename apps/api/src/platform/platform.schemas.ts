@@ -99,6 +99,14 @@ export const RESTAURANT_STATUSES = [
   'suspended',
   'cancelled',
 ] as const;
+export const SUBSCRIPTION_STATUSES = [
+  'trial',
+  'pending',
+  'active',
+  'grace',
+  'restricted',
+  'cancelled',
+] as const;
 
 export const listRestaurantsQuery = paginationQuery(
   ['name', 'createdAt', 'outlets'],
@@ -111,6 +119,13 @@ export const listRestaurantsQuery = paginationQuery(
   inactive: z.enum(['yes']).optional(),
   /** Signed up in the last this many days. */
   newWithinDays: z.coerce.number().int().min(1).max(365).optional(),
+  /** The code of the plan the restaurant is on. */
+  plan: z
+    .string()
+    .regex(/^[a-z][a-z0-9_]{1,29}$/)
+    .optional(),
+  /** Where its subscription stands. */
+  subscription: z.enum(SUBSCRIPTION_STATUSES).optional(),
 });
 export type ListRestaurantsQuery = z.infer<typeof listRestaurantsQuery>;
 
@@ -129,6 +144,9 @@ export const restaurantRowSchema = z.object({
   status: z.enum(RESTAURANT_STATUSES),
   owner: ownerSchema,
   outlets: z.number().int(),
+  /** The plan it is on and where its subscription stands. Null for a restaurant with none. */
+  plan: z.object({ code: z.string(), name: z.string() }).nullable(),
+  subscription: z.enum(SUBSCRIPTION_STATUSES).nullable(),
   setupFinished: z.boolean(),
   signedUpAt: z.iso.datetime(),
 });

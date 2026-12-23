@@ -624,9 +624,11 @@ describe('Platform administrator area (e2e)', () => {
         'name',
         'outlets',
         'owner',
+        'plan',
         'setupFinished',
         'signedUpAt',
         'status',
+        'subscription',
       ]);
       const sorted = await as(farah.cookie)
         .get('/restaurants')
@@ -1336,10 +1338,11 @@ describe('Platform administrator area (e2e)', () => {
       expect(res.status).toBe(200);
       expect(res.body.data.map((i: { key: string }) => i.key)).toEqual([
         'email',
+        'payments',
         'storage',
       ]);
       expect(res.body.data[0].state).toBe('not_set_up');
-      const storage = res.body.data[1];
+      const storage = res.body.data[2];
       expect(storage.state).toBe('failing');
       expect(storage.recentFailures[0].error).toContain(RUN);
       const text = JSON.stringify(res.body);

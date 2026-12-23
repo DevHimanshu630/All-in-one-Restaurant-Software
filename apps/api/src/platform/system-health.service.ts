@@ -23,6 +23,12 @@ const JOBS = [
     lateAfterMs: 5 * 60_000,
   },
   {
+    name: 'subscriptions',
+    label: 'Trials, renewals and grace periods',
+    every: 'Every hour',
+    lateAfterMs: 2.5 * 3_600_000,
+  },
+  {
     name: 'usage',
     label: 'Daily usage counts',
     every: 'Every hour',
@@ -167,6 +173,14 @@ export class SystemHealthService {
     ];
   }
 
+  /** Which gateway is in use, by the same rule as the subscriptions module. */
+  private get paymentProvider(): string {
+    return (
+      this.env.PAYMENT_PROVIDER ??
+      (this.env.NODE_ENV === 'production' ? 'none' : 'test')
+    );
+  }
+
   async integrations(): Promise<IntegrationHealth[]> {
     const known = [
       {
@@ -176,6 +190,15 @@ export class SystemHealthService {
           ? 'Sent through the mail server'
           : 'No mail server is set: emails are not sent',
         configured: Boolean(this.env.SMTP_URL),
+      },
+      {
+        key: 'payments',
+        name: 'Subscription payments',
+        setup:
+          this.paymentProvider === 'test'
+            ? 'The test gateway: no real money is taken'
+            : 'No gateway is connected: payments are recorded by the platform team',
+        configured: this.paymentProvider === 'test',
       },
       {
         key: 'storage',
