@@ -22,7 +22,7 @@ for part in api web; do
 done
 # The code folder follows, so the next deploy.sh starts from what is running.
 git checkout -q "$back"
-docker compose --env-file .env up -d --no-build
+APP_VERSION="$(git rev-parse --short HEAD)" docker compose --env-file .env up -d --no-build
 
 healthy=""
 for _ in $(seq 1 40); do

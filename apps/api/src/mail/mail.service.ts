@@ -3,10 +3,12 @@ import {
   Injectable,
   Logger,
   type OnApplicationShutdown,
+  Optional,
 } from '@nestjs/common';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { reportError } from '../common/error-reporter.js';
 import { ENV, type Env } from '../config/env.js';
+import { MonitoringService } from '../platform/monitoring.service.js';
 
 export interface Email {
   to: string;
@@ -31,7 +33,11 @@ export class MailService implements OnApplicationShutdown {
   /** The most recent emails when no SMTP server is configured. */
   readonly outbox: Email[] = [];
 
-  constructor(@Inject(ENV) private readonly env: Env) {
+  constructor(
+    @Inject(ENV) private readonly env: Env,
+    // Absent in tests that put the app together without the platform area.
+    @Optional() private readonly monitoring?: MonitoringService,
+  ) {
     if (env.SMTP_URL)
       this.transporter = nodemailer.createTransport(env.SMTP_URL);
   }
@@ -61,7 +67,20 @@ export class MailService implements OnApplicationShutdown {
       });
       return;
     }
-    await this.transporter.sendMail({ from: this.env.MAIL_FROM, ...email });
+    const started = Date.now();
+    try {
+      await this.transporter.sendMail({ from: this.env.MAIL_FROM, ...email });
+    } catch (error) {
+      // Shown on the platform's integration health screen.
+      await this.monitoring?.integration('email', false, {
+        error,
+        durationMs: Date.now() - started,
+      });
+      throw error;
+    }
+    await this.monitoring?.integration('email', true, {
+      durationMs: Date.now() - started,
+    });
     // The address is personal data; the subject is enough to follow what happened.
     this.logger.log({ message: 'Email sent', subject: email.subject });
   }

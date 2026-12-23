@@ -15,7 +15,12 @@ export type NavIcon =
   | "system"
   | "staff"
   | "activity"
-  | "availability";
+  | "availability"
+  | "team"
+  | "announcements"
+  | "audit"
+  | "usage"
+  | "health";
 
 export interface NavItem {
   label: string;
@@ -51,9 +56,16 @@ export const TENANT_NAV: NavItem[] = [
 ];
 
 /** Sidebar of the platform (super admin) area. */
+/** Sidebar of the platform administrator area. `permission` here is a platform permission. */
 export const PLATFORM_NAV: NavItem[] = [
-  { label: "Overview", icon: "dashboard", href: "/platform" },
-  { label: "Restaurants", icon: "restaurants" },
+  { label: "Overview", icon: "dashboard", href: "/platform/overview" },
+  { label: "Restaurants", icon: "restaurants", href: "/platform/restaurants", permission: "restaurants.view" },
+  { label: "Usage", icon: "usage", href: "/platform/usage", permission: "usage.view" },
+  { label: "Notifications", icon: "announcements", href: "/platform/notifications", permission: "announcements.manage" },
+  { label: "Health", icon: "health", href: "/platform/health", permission: "health.view" },
+  { label: "Team", icon: "team", href: "/platform/team", permission: "team.manage" },
+  { label: "Audit log", icon: "audit", href: "/platform/audit", permission: "audit.view" },
+  { label: "Settings", icon: "settings", href: "/platform/settings", permission: ["settings.view", "settings.manage"] },
+  // Plans, subscriptions and revenue arrive with the subscription module.
   { label: "Subscriptions", icon: "subscriptions" },
-  { label: "System", icon: "system" },
 ];

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ApiException } from '../common/api-error.js';
 import { PlatformDbService } from '../database/platform-db.service.js';
 import type {
@@ -24,6 +24,7 @@ import {
 } from './password.js';
 import type { UserRole } from '../database/types.js';
 import { effectivePermissions, permissionsFor } from './permissions.js';
+import { PlatformSettingsService } from '../platform/platform-settings.service.js';
 
 export interface ClientInfo {
   ip?: string;
@@ -66,7 +67,10 @@ function isUniqueViolation(error: unknown, constraint: string): boolean {
  */
 @Injectable()
 export class AuthService {
-  constructor(private readonly platform: PlatformDbService) {}
+  constructor(
+    private readonly platform: PlatformDbService,
+    @Optional() private readonly settings?: PlatformSettingsService,
+  ) {}
 
   /** Creates a restaurant (tenant) and its owner in one transaction, and signs the owner in. */
   async signup(input: SignupInput, client: ClientInfo): Promise<SignedIn> {
@@ -301,6 +305,21 @@ export class AuthService {
         'auth.login_failed',
         user.status !== 'active' ? 'user_deactivated' : 'tenant_not_active',
       );
+      if (user.status === 'active' && user.tenant_status === 'suspended') {
+        const support = await this.settings?.get('support');
+        const contact = [support?.email, support?.phone]
+          .filter(Boolean)
+          .join(' or ');
+        throw new ApiException(
+          403,
+          'RESTAURANT_SUSPENDED',
+          `This restaurant's account is suspended. ${
+            contact
+              ? `Contact support: ${contact}.`
+              : 'The owner has been told why by email.'
+          }`,
+        );
+      }
       throw new ApiException(
         403,
         'ACCOUNT_DISABLED',

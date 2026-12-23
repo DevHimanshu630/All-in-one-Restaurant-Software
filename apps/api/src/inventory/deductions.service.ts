@@ -1,12 +1,14 @@
 import {
   Injectable,
   Logger,
+  Optional,
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import { ApiException } from '../common/api-error.js';
 import { PlatformDbService } from '../database/platform-db.service.js';
+import { MonitoringService } from '../platform/monitoring.service.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
 import type { Database } from '../database/types.js';
 import { type Actor, LedgerService } from './ledger.service.js';
@@ -58,6 +60,8 @@ export class DeductionsService implements OnModuleInit, OnModuleDestroy {
     private readonly platform: PlatformDbService,
     private readonly tenantDb: TenantDbService,
     private readonly ledger: LedgerService,
+    // Absent in tests that put the app together without the platform area.
+    @Optional() private readonly monitoring?: MonitoringService,
   ) {}
 
   onModuleInit(): void {
@@ -75,8 +79,10 @@ export class DeductionsService implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     try {
       await this.process();
+      await this.monitoring?.job('stock_deductions', true);
     } catch (error) {
       this.logger.error('Stock deductions could not be processed', error);
+      await this.monitoring?.job('stock_deductions', false, error);
     } finally {
       this.running = false;
     }

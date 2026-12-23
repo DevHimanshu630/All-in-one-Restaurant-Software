@@ -2,6 +2,7 @@ import {
   type CanActivate,
   type ExecutionContext,
   Injectable,
+  Optional,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ApiException } from '../common/api-error.js';
@@ -12,6 +13,14 @@ import {
 } from './auth.decorators.js';
 import type { AuthedRequest } from './auth.types.js';
 import type { Permission } from './permissions.js';
+import { PlatformSettingsService } from '../platform/platform-settings.service.js';
+import {
+  DURING_MAINTENANCE,
+  PLATFORM_AREA,
+  PLATFORM_PERMISSION,
+} from '../platform/platform.decorators.js';
+import type { PlatformPermission } from '../platform/platform.permissions.js';
+import type { PlatformRequest } from '../platform/platform.types.js';
 
 /**
  * Applied to every endpoint. An endpoint is private unless it is marked
@@ -19,9 +28,33 @@ import type { Permission } from './permissions.js';
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(private readonly reflector: Reflector) {}
+  constructor(
+    private readonly reflector: Reflector,
+    // Absent in tests that put the app together without the platform area.
+    @Optional() private readonly settings?: PlatformSettingsService,
+  ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const targets = [context.getHandler(), context.getClass()];
+    if (this.reflector.getAllAndOverride<boolean>(PLATFORM_AREA, targets))
+      return this.platformArea(context);
+
+    // Maintenance closes the restaurant side, public pages included. The
+    // platform area above stays open, so the team can switch it off again.
+    if (
+      this.settings &&
+      !this.reflector.getAllAndOverride<boolean>(DURING_MAINTENANCE, targets)
+    ) {
+      const maintenance = await this.settings.get('maintenance');
+      if (maintenance.on)
+        throw new ApiException(
+          503,
+          'MAINTENANCE',
+          maintenance.message ||
+            'RMS is being updated. Please try again in a few minutes.',
+        );
+    }
+
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [
       context.getHandler(),
       context.getClass(),
@@ -34,7 +67,6 @@ export class AuthGuard implements CanActivate {
       throw new ApiException(401, 'UNAUTHENTICATED', 'Sign in to continue.');
     }
 
-    const targets = [context.getHandler(), context.getClass()];
     if (
       req.auth.mustChangePassword &&
       !this.reflector.getAllAndOverride<boolean>(
@@ -61,6 +93,38 @@ export class AuthGuard implements CanActivate {
         'You do not have permission to do this.',
       );
     }
+    return true;
+  }
+
+  /**
+   * The platform administrator area. Only a platform session opens it. A
+   * restaurant user, whatever their role, gets 403: there is no restaurant
+   * permission that leads here.
+   */
+  private platformArea(context: ExecutionContext): boolean {
+    const req = context
+      .switchToHttp()
+      .getRequest<PlatformRequest & AuthedRequest>();
+    if (req.platformAuthError) throw req.platformAuthError;
+    if (!req.platformAuth) {
+      if (req.auth)
+        throw new ApiException(
+          403,
+          'FORBIDDEN',
+          'This area is for the platform team only.',
+        );
+      throw new ApiException(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+    }
+    const needed = this.reflector.getAllAndOverride<
+      PlatformPermission[] | undefined
+    >(PLATFORM_PERMISSION, [context.getHandler(), context.getClass()]);
+    const held = req.platformAuth.permissions;
+    if (needed?.length && !needed.some((p) => held.includes(p)))
+      throw new ApiException(
+        403,
+        'FORBIDDEN',
+        'Your platform role does not allow this.',
+      );
     return true;
   }
 }

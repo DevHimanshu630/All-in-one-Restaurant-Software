@@ -26,7 +26,8 @@ to="$(git rev-parse --short HEAD)"
 echo "Deploying $from -> $to ($branch)"
 
 # The database is migrated first; the applications are replaced only if that worked.
-docker compose --env-file .env up -d --build
+# The version is shown on the platform's Health screen.
+APP_VERSION="$to" docker compose --env-file .env up -d --build
 
 healthy=""
 for _ in $(seq 1 40); do

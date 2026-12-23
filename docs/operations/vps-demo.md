@@ -142,6 +142,16 @@ Details, and how to restore: [backup-and-restore.md](backup-and-restore.md).
 
 The workflow **Update the team server** (GitHub → Actions) runs `deploy.sh` or `rollback.sh` on the server when a person starts it. It never runs by itself. It needs four repository secrets, listed at the top of `.github/workflows/deploy-team-server.yml`; make a key for it alone, add its public half to the server's `authorized_keys`, and save the server's host key line from `ssh-keyscan`.
 
+## The platform administrator area
+
+The team that runs RMS signs in at `/platform/login`. Create the first owner once, as root, from `/opt/rms/infra/vps`:
+
+```bash
+docker compose --env-file .env run --rm api node dist/platform/create-owner.js --name "Your Name" --email you@example.com
+```
+
+It prints a link, valid for 48 hours, to choose the password. Sign-in then also asks for a code sent by email. On a team server with no mail server (`SMTP_URL` empty) the code and the invitation links are written to the API's log instead: `docker compose logs api | grep "No mail server"`. In production that is refused: email must be set up. Guide: [platform-admin.md](../guides/platform-admin.md).
+
 ## Day to day
 
 | To | Run, in `/opt/rms/infra/vps` |

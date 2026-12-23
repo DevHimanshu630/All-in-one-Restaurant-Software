@@ -1,6 +1,7 @@
 import {
   Injectable,
   Logger,
+  Optional,
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
@@ -13,6 +14,7 @@ import {
   toLimitOffset,
 } from '../common/pagination.js';
 import { PlatformDbService } from '../database/platform-db.service.js';
+import { MonitoringService } from '../platform/monitoring.service.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
 import type { Database } from '../database/types.js';
 import { seesCosts } from '../inventory/documents.service.js';
@@ -62,6 +64,8 @@ export class RecipeCostsService implements OnModuleInit, OnModuleDestroy {
     private readonly tenantDb: TenantDbService,
     private readonly outletAccess: OutletAccessService,
     private readonly realtime: RealtimeService,
+    // Absent in tests that put the app together without the platform area.
+    @Optional() private readonly monitoring?: MonitoringService,
   ) {}
 
   onModuleInit(): void {
@@ -78,8 +82,10 @@ export class RecipeCostsService implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     try {
       await this.process();
+      await this.monitoring?.job('recipe_costs', true);
     } catch (error) {
       this.logger.error('Recipe costs could not be worked out', error);
+      await this.monitoring?.job('recipe_costs', false, error);
     } finally {
       this.running = false;
     }

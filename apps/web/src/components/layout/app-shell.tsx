@@ -1,6 +1,6 @@
 "use client";
 
-import { Armchair, BookOpen, ChartColumn, ChefHat, CircleSlash, ClipboardList, CookingPot, CreditCard, History, LayoutDashboard, Menu, Package, Receipt, Server, Settings, ShoppingCart, Store, type LucideIcon, Users, X } from "lucide-react";
+import { Activity, Armchair, BookOpen, ChartColumn, ChefHat, CircleSlash, ClipboardList, CookingPot, CreditCard, History, LayoutDashboard, Megaphone, Menu, Package, Receipt, ScrollText, Server, Settings, ShoppingCart, Store, type LucideIcon, UserCog, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useState } from "react";
@@ -25,6 +25,11 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   staff: Users,
   activity: History,
   availability: CircleSlash,
+  team: UserCog,
+  announcements: Megaphone,
+  audit: ScrollText,
+  usage: ChartColumn,
+  health: Activity,
 };
 
 function Nav({

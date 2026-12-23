@@ -8,6 +8,8 @@ import { ConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InventoryModule } from './inventory/inventory.module.js';
+import { PlatformCoreModule } from './platform/platform-core.module.js';
+import { PlatformModule } from './platform/platform.module.js';
 import { PurchasingModule } from './purchasing/purchasing.module.js';
 import { RecipesModule } from './recipes/recipes.module.js';
 import { KitchenModule } from './kitchen/kitchen.module.js';
@@ -36,6 +38,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ConfigModule,
     DatabaseModule,
     CacheModule,
+    PlatformCoreModule,
     FilesModule,
     MailModule,
     RealtimeModule,
@@ -52,6 +55,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     InventoryModule,
     RecipesModule,
     PurchasingModule,
+    PlatformModule,
   ],
 })
 export class AppModule {}

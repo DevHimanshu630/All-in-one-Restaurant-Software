@@ -100,6 +100,54 @@ async function protectAuditLog(db: Kysely<unknown>): Promise<void> {
   }
 }
 
+/**
+ * The platform administrator tables are not for the restaurant account. It
+ * gets nothing on them, except reading announcements (to show a restaurant
+ * its own). Nobody may change the platform audit log.
+ */
+async function protectPlatformTables(db: Kysely<unknown>): Promise<void> {
+  const exists = async (table: string) =>
+    (
+      await sql<{ n: number }>`
+        select 1 as n from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relname = ${table} and c.relkind = 'r'
+      `.execute(db)
+    ).rows.length > 0;
+  const app = decodeURIComponent(requireUrl('DATABASE_URL').username);
+  const platform = decodeURIComponent(
+    requireUrl('DATABASE_PLATFORM_URL').username,
+  );
+  for (const table of [
+    'platform_users',
+    'platform_sessions',
+    'platform_auth_tokens',
+    'platform_audit_logs',
+    'platform_settings',
+    'platform_templates',
+    'integration_events',
+    'job_status',
+  ]) {
+    if (await exists(table))
+      await sql`revoke all on ${sql.table(table)} from ${sql.id(app)}`.execute(
+        db,
+      );
+  }
+  for (const table of [
+    'announcements',
+    'announcement_tenants',
+    'tenant_usage_daily',
+  ]) {
+    if (await exists(table))
+      await sql`revoke insert, update, delete, truncate on ${sql.table(table)} from ${sql.id(app)}`.execute(
+        db,
+      );
+  }
+  if (await exists('platform_audit_logs'))
+    await sql`revoke update, delete, truncate on platform_audit_logs from ${sql.id(platform)}`.execute(
+      db,
+    );
+}
+
 function report(action: string, { error, results }: MigrationResultSet): void {
   for (const result of results ?? []) {
     const mark = result.status === 'Success' ? 'ok  ' : 'FAIL';
@@ -156,6 +204,7 @@ async function main(): Promise<void> {
       report('migrate', await migrator.migrateToLatest());
       await lockMigrationTables(db);
       await protectAuditLog(db);
+      await protectPlatformTables(db);
     } else if (command === 'down') {
       report('roll back', await migrator.migrateDown());
     } else if (command === 'status') {

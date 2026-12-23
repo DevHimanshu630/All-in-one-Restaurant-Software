@@ -36,7 +36,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
         code: ERROR_CODES[status] ?? `HTTP_${status}`,
         // Never leak internal error text for unexpected failures.
         message:
-          exception instanceof HttpException && status < 500
+          // An ApiException is written for the user even when it is a 503
+          // (maintenance mode says when to come back).
+          exception instanceof ApiException ||
+          (exception instanceof HttpException && status < 500)
             ? exception.message
             : 'Something went wrong. Please try again.',
         requestId,
@@ -52,7 +55,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
       body.error.details = exception.details;
     }
 
-    if (status >= 500) {
+    // A deliberate 5xx (maintenance) is not a fault to report.
+    if (
+      status >= 500 &&
+      !(exception instanceof ApiException && status === 503)
+    ) {
       // The logger adds the request id and tenant id to this line by itself.
       this.logger.error(
         { message: 'Unhandled error', method: req.method, path },
