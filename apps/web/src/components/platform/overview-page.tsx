@@ -93,9 +93,21 @@ export function OverviewPage() {
           </div>
           <p className="mt-3 text-sm text-muted">
             {load.data.restaurants.setupNotFinished.toLocaleString("en-IN")} have not finished setting up
-            {load.data.restaurants.cancelled > 0 ? ` · ${load.data.restaurants.cancelled.toLocaleString("en-IN")} closed their account` : ""}. Trials and renewals join this
-            screen with subscriptions.
+            {load.data.restaurants.cancelled > 0 ? ` · ${load.data.restaurants.cancelled.toLocaleString("en-IN")} closed their account` : ""}.
           </p>
+
+          <h2 className="mb-3 mt-6 text-sm font-semibold text-ink">Subscriptions</h2>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Stat label="Paying" value={load.data.subscriptions.paying} hint="Active subscriptions" href={to("?subscription=active")} />
+            <Stat
+              label="On trial"
+              value={load.data.subscriptions.trial}
+              hint={`${load.data.subscriptions.trialsEndingSoon.toLocaleString("en-IN")} end within 3 days`}
+              href={to("?subscription=trial")}
+            />
+            <Stat label="Renewal not paid" value={load.data.subscriptions.grace} hint="Still working, in the grace period" href={to("?subscription=grace")} tone="danger" />
+            <Stat label="Read-only" value={load.data.subscriptions.readOnly} hint="Trial over or renewal long unpaid" href={to("?subscription=restricted")} tone="danger" />
+          </div>
 
           <div className="mt-6 grid gap-4 xl:grid-cols-3">
             <ListCard title="Latest sign-ups" more={list ? { href: "/platform/restaurants", label: "All restaurants" } : undefined}>

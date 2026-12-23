@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/layout/app-shell";
 import { TENANT_NAV } from "@/components/layout/nav-items";
+import { EntitlementsProvider, lockByPlan, SubscriptionBanner, useEntitlements } from "@/components/subscription/entitlements";
 import { can } from "@/lib/auth";
 import { EmailVerificationBanner } from "./email-verification-banner";
 import { NoOutletBanner, OutletSwitcher } from "./outlet-switcher";
@@ -14,11 +15,13 @@ import { UserMenu } from "./user-menu";
 
 function Shell({ children }: { children: ReactNode }) {
   const { session } = useSession();
+  const { entitlements } = useEntitlements();
   return (
     <AppShell
       title="RMS"
-      navItems={TENANT_NAV.filter(
-        (item) => !item.permission || [item.permission].flat().some((permission) => can(session, permission)),
+      navItems={lockByPlan(
+        TENANT_NAV.filter((item) => !item.permission || [item.permission].flat().some((permission) => can(session, permission))),
+        entitlements,
       )}
       topBarStart={
         <>
@@ -29,14 +32,17 @@ function Shell({ children }: { children: ReactNode }) {
       }
       topBarEnd={
         <>
-          <StockAlerts />
-          <ReadyAlerts />
+          {/* The bell reads the stock, which a plan without inventory does not have. */}
+          {entitlements?.features.inventory !== false && <StockAlerts />}
+          {/* "Ready to serve" comes from the kitchen screen. */}
+          {entitlements?.features.kitchen_display !== false && <ReadyAlerts />}
           <UserMenu />
         </>
       }
       banner={
         <>
           <PlatformNotices />
+          <SubscriptionBanner />
           <EmailVerificationBanner />
           <NoOutletBanner />
         </>
@@ -50,7 +56,9 @@ function Shell({ children }: { children: ReactNode }) {
 export function TenantShell({ children }: { children: ReactNode }) {
   return (
     <SessionProvider>
-      <Shell>{children}</Shell>
+      <EntitlementsProvider>
+        <Shell>{children}</Shell>
+      </EntitlementsProvider>
     </SessionProvider>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, Armchair, BookOpen, ChartColumn, ChefHat, CircleSlash, ClipboardList, CookingPot, CreditCard, History, LayoutDashboard, Megaphone, Menu, Package, Receipt, ScrollText, Server, Settings, ShoppingCart, Store, type LucideIcon, UserCog, Users, X } from "lucide-react";
+import { Activity, Armchair, BadgeIndianRupee, BookOpen, ChartColumn, ChefHat, CircleSlash, ClipboardList, CookingPot, CreditCard, History, Layers, LayoutDashboard, Lock, Megaphone, Menu, Package, Receipt, ScrollText, Server, Settings, ShoppingCart, Store, type LucideIcon, UserCog, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useState } from "react";
@@ -30,6 +30,8 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   audit: ScrollText,
   usage: ChartColumn,
   health: Activity,
+  plans: Layers,
+  revenue: BadgeIndianRupee,
 };
 
 function Nav({
@@ -60,8 +62,9 @@ function Nav({
             </span>
           );
         }
-        const active =
-          pathname === item.href || pathname.startsWith(`${item.href}/`);
+        // "/settings/restaurant" must not light up for "/settings/subscription".
+        const path = item.href.split("?")[0];
+        const active = !item.locked && (pathname === path || pathname.startsWith(`${path}/`));
         return (
           <Link
             key={item.label}
@@ -83,7 +86,13 @@ function Nav({
                 active ? "text-sidebar-active-text" : "text-sidebar-icon",
               )}
             />
-            <span className="truncate">{item.label}</span>
+            <span className="flex-1 truncate">{item.label}</span>
+            {item.locked && (
+              <span className="flex items-center gap-1 rounded-full border border-sidebar-line px-1.5 py-px text-[10px] uppercase tracking-wide text-sidebar-icon">
+                <Lock aria-hidden className="size-2.5" />
+                <span>Upgrade</span>
+              </span>
+            )}
           </Link>
         );
       })}

@@ -188,8 +188,8 @@ function Settings() {
 
           <Group
             settingKey="subscription"
-            title="Trial and grace period"
-            description="How long a new restaurant tries RMS for free, and how long it keeps working after a missed payment. Used when subscriptions start."
+            title="Subscriptions"
+            description="The free trial, the grace period after a missed renewal, and the GST charged on RMS's own invoices."
             initial={load.data.subscription}
             editable={editable}
           >
@@ -204,7 +204,7 @@ function Settings() {
                   value={Number.isNaN(v.trialDays) ? "" : v.trialDays}
                   onChange={(e) => set({ trialDays: e.target.value === "" ? Number.NaN : Number(e.target.value) })}
                   error={errors.trialDays}
-                  hint="0 to 90"
+                  hint="0 to 90. With 0, a new restaurant must pay before it can start."
                 />
                 <TextField
                   label="Grace period (days)"
@@ -215,8 +215,46 @@ function Settings() {
                   value={Number.isNaN(v.graceDays) ? "" : v.graceDays}
                   onChange={(e) => set({ graceDays: e.target.value === "" ? Number.NaN : Number(e.target.value) })}
                   error={errors.graceDays}
-                  hint="0 to 60"
+                  hint="0 to 60. Full use after a missed renewal, before RMS becomes read-only."
                 />
+                <TextField
+                  label="Plan during the trial"
+                  disabled={disabled}
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={v.trialPlanCode}
+                  onChange={(e) => set({ trialPlanCode: e.target.value.toLowerCase() })}
+                  error={errors.trialPlanCode}
+                  hint="The code of a plan, as shown on the Plans screen."
+                />
+                <TextField
+                  label="GST on subscriptions (%)"
+                  type="number"
+                  min={0}
+                  max={28}
+                  step="0.01"
+                  disabled={disabled}
+                  value={Number.isNaN(v.gstRateBps) ? "" : v.gstRateBps / 100}
+                  onChange={(e) => set({ gstRateBps: e.target.value === "" ? Number.NaN : Math.round(Number(e.target.value) * 100) })}
+                  error={errors.gstRateBps}
+                />
+                <TextField
+                  label="SAC code on invoices"
+                  inputMode="numeric"
+                  maxLength={8}
+                  disabled={disabled}
+                  value={v.sac}
+                  onChange={(e) => set({ sac: e.target.value.replace(/\D/g, "") })}
+                  error={errors.sac}
+                  hint="Confirm this with your accountant."
+                />
+                <label className="flex items-start gap-3 sm:col-span-2">
+                  <input type="checkbox" checked={v.pricesIncludeGst} disabled={disabled} onChange={(e) => set({ pricesIncludeGst: e.target.checked })} className="mt-0.5 size-5 rounded border-line accent-brand" />
+                  <span>
+                    <span className="block text-sm font-medium text-ink">Plan prices already include GST</span>
+                    <span className="block text-sm text-muted">Off: GST is added on top of the plan price. On: the GST is taken out of it.</span>
+                  </span>
+                </label>
               </div>
             )}
           </Group>

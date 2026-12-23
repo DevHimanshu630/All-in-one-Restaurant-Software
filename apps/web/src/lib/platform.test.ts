@@ -9,7 +9,7 @@ describe("audit entries as sentences", () => {
   });
 
   it("shows an action it does not know as it is, never nothing", () => {
-    expect(describeAction({ action: "plan.archived", target: null })).toBe("plan.archived");
+    expect(describeAction({ action: "coupon.created", target: null })).toBe("coupon.created");
   });
 
   it("turns field names and values into words", () => {
