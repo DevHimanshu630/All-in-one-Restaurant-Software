@@ -824,9 +824,7 @@ describe('Subscriptions (e2e)', () => {
         as(spice.cookie).post('/outlets', outlet(2)),
         as(spice.cookie).post('/outlets', outlet(3)),
       ]);
-      expect([a.status, b.status].sort((a, b) => a.localeCompare(b))).toEqual([
-        201, 403,
-      ]);
+      expect([a.status, b.status].sort((x, y) => x - y)).toEqual([201, 403]);
       const refused = a.status === 403 ? a : b;
       expect(refused.body.error.code).toBe('PLAN_LIMIT_REACHED');
       expect(refused.body.error.message).toContain('allows 3 outlets');
