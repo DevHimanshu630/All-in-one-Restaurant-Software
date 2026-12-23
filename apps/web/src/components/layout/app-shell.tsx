@@ -88,9 +88,9 @@ function Nav({
             />
             <span className="flex-1 truncate">{item.label}</span>
             {item.locked && (
-              <span className="flex items-center gap-1 rounded-full border border-sidebar-line px-1.5 py-px text-[10px] uppercase tracking-wide text-sidebar-icon">
-                <Lock aria-hidden className="size-2.5" />
-                <span>Upgrade</span>
+              <span title="Not in your plan" className="flex size-5 shrink-0 items-center justify-center rounded-full border border-sidebar-line text-sidebar-icon">
+                <Lock aria-hidden className="size-3" />
+                <span className="sr-only">Not in your plan</span>
               </span>
             )}
           </Link>

@@ -54,3 +54,14 @@ The bill gets its number when it is issued, and can be printed.
 ## If you are stuck
 
 An error on screen shows a request id. Send it to support with what you were doing, and we can find exactly what happened.
+
+## Your subscription
+
+A new restaurant starts with a free trial: everything works and no payment details are asked. The owner sees the plan, what it includes and what it costs under **Subscription** in the menu.
+
+- **Choose a plan** before the trial ends to carry on without a break. We ask who the invoice is for (legal name, state, and a GSTIN if you have one).
+- **Move up** at any time: you pay only the difference for the days left, and the new plan works at once.
+- **Move down or change between monthly and yearly** at your next renewal.
+- **Invoices** are under Subscription → Billing history, as PDFs.
+- If a renewal is missed, everything keeps working for a few days and we remind you. After that RMS becomes read-only until it is paid.
+- **Your data is never deleted** because of a missed payment, a downgrade or a cancellation.

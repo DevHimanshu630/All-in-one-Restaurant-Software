@@ -449,7 +449,11 @@ function PlanCard({
           <li key={key} className="flex items-start gap-2 text-ink">
             <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
             <span>
-              {plan.limits[key] === null ? "Unlimited" : `Up to ${plan.limits[key]}`} {catalogue.limits[key].label.toLowerCase()}
+              {plan.limits[key] === null
+                ? `Unlimited ${catalogue.limits[key].label.toLowerCase()}`
+                : plan.limits[key] === 1
+                  ? `1 ${catalogue.limits[key].one}`
+                  : `Up to ${plan.limits[key]} ${catalogue.limits[key].label.toLowerCase()}`}
             </span>
           </li>
         ))}

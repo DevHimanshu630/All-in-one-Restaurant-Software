@@ -1,9 +1,10 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/layout/app-shell";
 import { TENANT_NAV } from "@/components/layout/nav-items";
-import { EntitlementsProvider, lockByPlan, SubscriptionBanner, useEntitlements } from "@/components/subscription/entitlements";
+import { EntitlementsProvider, featureOfPath, lockByPlan, NotInPlan, SubscriptionBanner, useEntitlements } from "@/components/subscription/entitlements";
 import { can } from "@/lib/auth";
 import { EmailVerificationBanner } from "./email-verification-banner";
 import { NoOutletBanner, OutletSwitcher } from "./outlet-switcher";
@@ -16,6 +17,9 @@ import { UserMenu } from "./user-menu";
 function Shell({ children }: { children: ReactNode }) {
   const { session } = useSession();
   const { entitlements } = useEntitlements();
+  // A screen the plan does not include is replaced by an explanation, also when its address is typed.
+  const feature = featureOfPath(usePathname());
+  const closed = feature && entitlements?.features[feature] === false;
   return (
     <AppShell
       title="RMS"
@@ -48,7 +52,7 @@ function Shell({ children }: { children: ReactNode }) {
         </>
       }
     >
-      {children}
+      {closed ? <NotInPlan feature={feature} /> : children}
     </AppShell>
   );
 }

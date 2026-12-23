@@ -235,7 +235,7 @@ function Detail({ id }: { id: string }) {
         </div>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <Panel className="p-5 xl:col-span-2">
           <h2 className="mb-4 text-sm font-semibold text-ink">Account</h2>
           <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">

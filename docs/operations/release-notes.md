@@ -6,7 +6,9 @@ Not released yet. This is what the version contains as of 22 December 2026.
 
 ### What the platform team can do
 
-- **Platform administrator area** at `/platform`: all restaurants with search, activate and suspend, usage counts, announcements to restaurants, editable automatic emails, platform settings with a maintenance mode, a team with three roles, an audit log that cannot be changed, and a health screen. Sign-in is by password and an emailed code. Plans, subscriptions and revenue are not in this version.
+- **Platform administrator area** at `/platform`: all restaurants with search, activate and suspend, usage counts, announcements to restaurants, editable automatic emails, platform settings with a maintenance mode, a team with three roles, an audit log that cannot be changed, and a health screen. Sign-in is by password and an emailed code. 
+
+- **Subscriptions:** plans with prices and limits, a 14-day free trial, GST tax invoices, upgrades, changes at renewal, cancelling, renewals with reminders, a grace period and a read-only mode. The platform team sees subscription numbers and revenue with a GST summary, and can record payments made by transfer. **No payment gateway is connected yet:** online payment uses a test stand-in that takes no money.
 
 ### What a restaurant can do
 

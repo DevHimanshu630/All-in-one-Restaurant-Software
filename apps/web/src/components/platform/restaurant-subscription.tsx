@@ -7,6 +7,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { FormAlert } from "@/components/ui/form-alert";
 import { SelectField } from "@/components/ui/select-field";
 import { TextField } from "@/components/ui/text-field";
+import { ApiError } from "@/lib/api-client";
 import { readFormError } from "@/lib/auth";
 import { formatInr } from "@/lib/money";
 import {
@@ -86,7 +87,12 @@ function ActionDialog({
     } catch (error) {
       const { fields, message, requestId } = readFormError(error);
       setErrors(fields);
-      if (message) setAlert({ message, requestId });
+      // The invoice needs who to bill, and only the restaurant can say that.
+      if (error instanceof ApiError && error.code === "BILLING_DETAILS_NEEDED")
+        setAlert({
+          message: `${restaurant.name} has not given its billing details yet (legal name and state), and the invoice needs them. Ask the owner to add them under Settings → Subscription, then do this again.`,
+        });
+      else if (message) setAlert({ message, requestId });
       setBusy(false);
     }
   }
@@ -239,8 +245,8 @@ export function RestaurantSubscriptionPanel({ restaurant, onChanged }: { restaur
         )}
       </div>
 
-      <div className="grid gap-0 lg:grid-cols-2 lg:divide-x lg:divide-line">
-        <div className="p-5">
+      <div className="grid grid-cols-1 gap-0 lg:grid-cols-2 lg:divide-x lg:divide-line">
+        <div className="min-w-0 p-5">
           <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Invoices</h3>
           {s.invoices.length === 0 ? (
             <p className="text-sm text-muted">None yet.</p>
@@ -265,7 +271,7 @@ export function RestaurantSubscriptionPanel({ restaurant, onChanged }: { restaur
             </ul>
           )}
         </div>
-        <div className="border-t border-line p-5 lg:border-t-0">
+        <div className="min-w-0 border-t border-line p-5 lg:border-t-0">
           <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">What happened</h3>
           <ul className="space-y-2">
             {s.history.map((event, i) => (

@@ -108,15 +108,20 @@ export function SubscriptionBanner() {
   );
 }
 
-/** Where a locked menu entry leads: what the part is, and who can add it. */
-export function UpgradePage() {
+/** The part of the product a page belongs to, when it is one a plan can leave out. */
+export function featureOfPath(pathname: string): FeatureKey | undefined {
+  const root = Object.keys(FEATURE_OF).find((path) => pathname === path || pathname.startsWith(`${path}/`));
+  return root ? FEATURE_OF[root] : undefined;
+}
+
+/** Shown in place of a screen the plan does not include: what it is, and who can add it. */
+export function NotInPlan({ feature }: { feature: FeatureKey | null }) {
   const { session } = useSession();
   const { entitlements } = useEntitlements();
-  const wanted = useSearchParams().get("feature") as FeatureKey | null;
-  const name = wanted && wanted in FEATURE_NAMES ? FEATURE_NAMES[wanted] : "This part of RMS";
+  const name = feature && feature in FEATURE_NAMES ? FEATURE_NAMES[feature] : "This part of RMS";
   const isOwner = can(session, "subscription.manage");
   // The plan changed since the link was made: the part is open now.
-  const open = wanted && entitlements?.features[wanted];
+  const open = feature && entitlements?.features[feature];
   return (
     <div className="mx-auto flex max-w-md flex-col items-center py-16 text-center">
       <span className="flex size-12 items-center justify-center rounded-full bg-canvas text-muted ring-1 ring-line">
@@ -138,4 +143,10 @@ export function UpgradePage() {
       </Link>
     </div>
   );
+}
+
+/** Where a locked menu entry leads. */
+export function UpgradePage() {
+  const wanted = useSearchParams().get("feature");
+  return <NotInPlan feature={wanted && wanted in FEATURE_NAMES ? (wanted as FeatureKey) : null} />;
 }
