@@ -15,7 +15,7 @@ Every file is encrypted with AES-256 before it touches the disk. Without `BACKUP
 
 ## Policy
 
-Until the owner decides otherwise:
+Decided on 23 December 2026:
 
 | | |
 |---|---|
@@ -39,7 +39,19 @@ infra/backup/backup.sh
 
 Run it from the host's scheduler. It writes the backup, a checksum beside it, removes backups older than the retention, and writes the time into `last-success`. If anything fails it exits with an error and posts to the alert webhook.
 
-**A missing backup must also raise an alert**, not only a failed one: the monitoring checks that `last-success` is less than 26 hours old (RMS-328).
+**A missing backup also raises an alert**, not only a failed one. `infra/backup/check.sh` runs four hours after the backup and reports when the last good one is more than 26 hours old, or when its file is gone.
+
+### Switching it on, on a server that runs the product with Docker Compose
+
+One command, as root:
+
+```bash
+/opt/rms/infra/backup/install-schedule.sh
+```
+
+It makes a passphrase (kept in `/etc/rms-backup.env`, readable by root only), and schedules the backup for 03:30 India time and the check for 07:30, in `/etc/cron.d/rms-backup`. Running it again changes nothing that matters: the passphrase is kept and there is still one schedule. `--remove` switches it off and keeps the backups.
+
+**Copy the passphrase somewhere away from the server.** Without it the backups cannot be read. And backups on the same server protect against a mistake, not against losing the server: sync `/var/backups/rms` to storage elsewhere.
 
 ## Restoring
 
@@ -83,10 +95,12 @@ What the drill checked:
 
 The times above are for a small database and say nothing about production. **The drill must be repeated on staging with a production-sized database, by someone who did not write this page, and the time written here** before the first release.
 
-## Still to decide or do
+## Still to do
 
 | | |
 |---|---|
-| How often, how long to keep, and how much loss is acceptable | The policy above is the proposal; the owner confirms |
-| Target time to be back after a failure | Proposed: 2 hours |
-| Scheduler, storage bucket and point-in-time recovery | Depend on the hosting provider (RMS-330, RMS-331) |
+| Switch the schedule on on the team's server | One command (above), at the next server update the owner asks for |
+| Point-in-time recovery and storage in another region | With production on AWS, whose managed PostgreSQL provides both |
+| A drill with a production-sized database, by someone who did not write this page | Before the first release |
+
+Decided: nightly backups kept 14 days; at most 24 hours of loss on the team's server and about 5 minutes in production with point-in-time recovery; back within 2 hours after a failure; a restore drill every three months.

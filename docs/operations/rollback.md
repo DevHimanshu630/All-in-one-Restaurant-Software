@@ -16,7 +16,7 @@ A problem in one screen that has a workaround is fixed forward with a new releas
 
 | | |
 |---|---|
-| Decides a rollback | The product owner. If the owner cannot be reached within 15 minutes during service hours, the person on call decides. |
+| Decides a rollback | The product owner. If the owner cannot be reached within 15 minutes during service hours, the person on call decides. (Decided 23 Dec 2026.) |
 | Must be told | The owner, and every pilot restaurant if they were affected |
 | Does it | The person on call |
 

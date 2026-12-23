@@ -10,7 +10,7 @@
 //   LOAD_STEPS      bills a minute at each step (default "150,300,450")
 //   LOAD_STEP_SECONDS  seconds at each step (default 20)
 import { readFileSync } from "node:fs";
-import { Client, Timings, makeRestaurant, refuseProduction, report, sleep } from "./lib.mjs";
+import { Timings, listen, makeRestaurant, refuseProduction, report, sleep } from "./lib.mjs";
 
 refuseProduction();
 const targets = JSON.parse(readFileSync(new URL("./targets.json", import.meta.url))).posPeak;
@@ -25,6 +25,11 @@ const restaurants = [];
 for (let i = 0; i < outlets; i++) restaurants.push(await makeRestaurant(run, i, { terminals }));
 // One more restaurant that takes no part: its requests must not suffer.
 const bystander = await makeRestaurant(run, "quiet");
+
+// A screen at the first outlet stays open through the whole run, as a kitchen display would.
+const screen = listen(restaurants[0].owner, restaurants[0].outletId);
+await sleep(500);
+const liveDelays = []; // ms between a payment being answered and the screen hearing of that bill
 
 const sold = []; // what each finished sale should look like on the server
 let failedSales = 0;
@@ -50,7 +55,7 @@ async function sale(restaurant, cashier, timings) {
     // Paid in full by UPI: the bill is issued and settled in one request, as at the counter.
     const paid = await step("issue and pay", () => cashier.call("POST", `/bills/${bill.id}/payments`, { idempotencyKey: crypto.randomUUID(), method: "upi", amountPaise: current.amounts.duePaise }));
     timings.add("whole sale", performance.now() - started, true);
-    sold.push({ outletId: restaurant.outletId, billId: bill.id, expected, number: paid.invoiceNumber });
+    sold.push({ outletId: restaurant.outletId, billId: bill.id, expected, number: paid.invoiceNumber, answered: performance.now() });
   } catch (error) {
     failedSales++;
     if (failedSales <= 3) console.error("  sale failed:", error.message);
@@ -109,6 +114,19 @@ for (const list of numbers.values()) {
   if (seqs.length && seqs.at(-1) - seqs[0] + 1 !== seqs.length) gaps++;
 }
 
+// Live updates: every sale at the watched outlet must have reached its open screen.
+await sleep(1500);
+const watched = sold.filter((one) => one.outletId === restaurants[0].outletId);
+let unheard = 0;
+for (const one of watched) {
+  const at = screen.seen.get(one.billId);
+  if (at === undefined) unheard++;
+  else liveDelays.push(Math.max(0, at - one.answered));
+}
+screen.stop();
+liveDelays.sort((a, b) => a - b);
+const liveP95 = liveDelays.length ? Math.round(liveDelays[Math.min(liveDelays.length - 1, Math.floor(0.95 * liveDelays.length))]) : 0;
+
 const last = results.find((r) => r.perMinute === targets.billsPerMinute) ?? results.at(-1);
 const started = results.reduce((sum, r) => sum + r.started, 0);
 const stepNames = ["new bill", "add a line", "issue and pay"];
@@ -120,6 +138,8 @@ const checks = [
   ["no bill number was given twice", duplicates === 0, `${duplicates} duplicates`],
   ["bill numbers have no gap within an outlet", gaps === 0, `${gaps} outlets with a gap`],
   ["every bill holds exactly the items that were rung up", wrongTotals === 0, `${wrongTotals} wrong`],
+  ["the open screen stayed connected for the whole run", screen.connected && screen.dropped === 0, `${screen.events} changes received`],
+  [`every sale reached the open screen within ${targets.liveUpdateP95Ms} ms (p95)`, unheard === 0 && liveP95 <= targets.liveUpdateP95Ms, `${watched.length - unheard} of ${watched.length} heard, p95 ${liveP95} ms`],
   ["a restaurant taking no part stayed fast and without errors", last.quiet.errors === 0 && last.quiet.p95 <= targets.stepP95Ms, `p95 ${last.quiet.p95} ms, ${last.quiet.errors} errors`],
 ];
 const summary = results.map((r) => ({ "bills a minute": r.perMinute, sales: r.started, "whole sale p50": r.timings.of("whole sale").p50, "whole sale p95": r.timings.of("whole sale").p95, "other restaurant p95": r.quiet.p95 }));

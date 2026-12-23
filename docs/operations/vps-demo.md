@@ -130,13 +130,17 @@ Puts back the images that ran before the last update, in seconds and without bui
 
 ## Back up
 
-The backup scripts work here too. As root, once a night from cron (`sudo crontab -e`):
+One command, as root, switches on a nightly encrypted backup of the database and the photos, with a check that reports a missing one:
 
-```
-30 22 * * * PG_DOCKER_CONTAINER=rms-app-postgres-1 BACKUP_DATABASE_URL=postgresql://rms:<DB_OWNER_PASSWORD>@localhost:5432/rms BACKUP_DIR=/var/backups/rms BACKUP_PASSPHRASE=<a long passphrase> BACKUP_FILES_DIR=/var/lib/docker/volumes/rms-app_uploads/_data /opt/rms/infra/backup/backup.sh >> /var/log/rms-backup.log 2>&1
+```bash
+/opt/rms/infra/backup/install-schedule.sh
 ```
 
-22:30 UTC is 04:00 in India. The backups are on the same server, which protects against a mistake but not against losing the server: copy `/var/backups/rms` somewhere else if the data matters. Restoring is in [backup-and-restore.md](backup-and-restore.md).
+Details, and how to restore: [backup-and-restore.md](backup-and-restore.md).
+
+## Update from GitHub instead of by hand
+
+The workflow **Update the team server** (GitHub → Actions) runs `deploy.sh` or `rollback.sh` on the server when a person starts it. It never runs by itself. It needs four repository secrets, listed at the top of `.github/workflows/deploy-team-server.yml`; make a key for it alone, add its public half to the server's `authorized_keys`, and save the server's host key line from `ssh-keyscan`.
 
 ## Day to day
 

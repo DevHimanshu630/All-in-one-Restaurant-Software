@@ -76,6 +76,47 @@ export async function makeRestaurant(run, index, { items = 20, terminals = 1 } =
   return { owner, outletId, tenantId: signed.tenant.id, menu, cashiers };
 }
 
+/**
+ * Listens to an outlet's live updates the way a kitchen or billing screen
+ * does, and notes when each change about a bill arrived.
+ */
+export function listen(client, outletId) {
+  const seen = new Map(); // bill id -> time its first change arrived
+  const state = { connected: false, dropped: 0, events: 0, seen, stop: () => undefined };
+  const controller = new AbortController();
+  state.stop = () => controller.abort();
+  (async () => {
+    try {
+      const res = await fetch(`${API}/outlets/${outletId}/stream`, { headers: { cookie: client.cookie, accept: "text/event-stream" }, signal: controller.signal });
+      if (!res.ok || !res.body) { state.dropped++; return; }
+      state.connected = true;
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for await (const chunk of res.body) {
+        buffer += decoder.decode(chunk, { stream: true });
+        let end;
+        while ((end = buffer.indexOf("\n\n")) !== -1) {
+          const block = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          const data = block.split("\n").find((line) => line.startsWith("data:"));
+          if (!data) continue;
+          try {
+            const event = JSON.parse(data.slice(5));
+            if (event?.billId && !seen.has(event.billId)) seen.set(event.billId, performance.now());
+            if (event?.topic) state.events++;
+          } catch {
+            // a keep-alive line
+          }
+        }
+      }
+      if (!controller.signal.aborted) state.dropped++;
+    } catch {
+      if (!controller.signal.aborted) state.dropped++;
+    }
+  })();
+  return state;
+}
+
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function report(title, rows, checks) {
