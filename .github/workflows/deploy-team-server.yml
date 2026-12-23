@@ -1,0 +1,70 @@
+# Updates the copy on the team's server, or puts back the version before.
+# It runs only when a person starts it (Actions → this workflow → Run
+# workflow): the team's server is not changed by a merge on its own.
+# Jira: RMS-330, RMS-332.
+#
+# Needs these repository secrets (Settings → Secrets and variables → Actions):
+#   TEAM_SERVER_HOST         the server's address
+#   TEAM_SERVER_USER         the account to sign in as
+#   TEAM_SERVER_SSH_KEY      a private key made for this job alone
+#   TEAM_SERVER_KNOWN_HOSTS  the server's host key line, from: ssh-keyscan <address>
+name: Update the team server
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [update, go back to the version before]
+        default: update
+      branch:
+        description: Branch to update to
+        default: develop
+
+# One at a time: two updates must never run together.
+concurrency:
+  group: team-server
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: ${{ inputs.action }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check that the server is set up for this
+        env:
+          HOST: ${{ secrets.TEAM_SERVER_HOST }}
+          KEY: ${{ secrets.TEAM_SERVER_SSH_KEY }}
+          KNOWN: ${{ secrets.TEAM_SERVER_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$HOST" ] || [ -z "$KEY" ] || [ -z "$KNOWN" ]; then
+            echo "::error::The secrets TEAM_SERVER_HOST, TEAM_SERVER_USER, TEAM_SERVER_SSH_KEY and TEAM_SERVER_KNOWN_HOSTS are not all set. See docs/operations/vps-demo.md."
+            exit 1
+          fi
+
+      - name: Connect and run
+        env:
+          HOST: ${{ secrets.TEAM_SERVER_HOST }}
+          USER_NAME: ${{ secrets.TEAM_SERVER_USER }}
+          KEY: ${{ secrets.TEAM_SERVER_SSH_KEY }}
+          KNOWN: ${{ secrets.TEAM_SERVER_KNOWN_HOSTS }}
+          ACTION: ${{ inputs.action }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/team_server && chmod 600 ~/.ssh/team_server
+          # Only the server whose key was saved is trusted, never whoever answers.
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          case "$BRANCH" in *[!A-Za-z0-9._/-]*) echo "::error::Not a branch name."; exit 1;; esac
+          if [ "$ACTION" = "update" ]; then command="/opt/rms/infra/vps/deploy.sh '$BRANCH'"; else command="/opt/rms/infra/vps/rollback.sh"; fi
+          ssh -i ~/.ssh/team_server -o BatchMode=yes -o StrictHostKeyChecking=yes "${USER_NAME:-root}@$HOST" "$command"
+          echo "Started by ${{ github.actor }}: $ACTION" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -f ~/.ssh/team_server
