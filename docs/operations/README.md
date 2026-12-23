@@ -14,7 +14,8 @@ Everything needed to release, run and support the platform, linked from this one
 | [Testing](../testing.md) | Running or writing tests |
 | [Acceptance test plan](uat-plan.md) | The owner and business users test before release |
 | [Release notes](release-notes.md) | What is in a version, and its known problems |
-| [Internal demo on Railway](internal-demo-railway.md) | Putting the product on a link for the internal team |
+| [On your own server (VPS)](vps-demo.md) | Running the whole product on one Linux server for the internal team |
+| [Internal demo on Railway](internal-demo-railway.md) | The same on Railway, if a paid plan is taken |
 | [Getting started, for restaurants](../guides/getting-started.md) | A new restaurant sets itself up |
 | [Platform administrator guide](../guides/platform-admin.md) | You look after the platform itself |
 
