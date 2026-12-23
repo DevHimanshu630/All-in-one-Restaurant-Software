@@ -29,6 +29,15 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
   // Do not tell visitors which server software this is.
   poweredByHeader: false,
+  // When the web app and the API are not on the same site, the browser would
+  // not send the sign-in cookie to the API. With API_PROXY_TARGET set, the
+  // browser calls the web app's own address and this server passes /api on to
+  // the API, which then needs no public address at all. NEXT_PUBLIC_API_URL
+  // is then the web app's own address.
+  async rewrites() {
+    const target = process.env.API_PROXY_TARGET?.replace(/\/+$/, "");
+    return target ? [{ source: "/api/:path*", destination: `${target}/api/:path*` }] : [];
+  },
   // Headers on every page: never guess a file type, never show the app
   // inside another site's frame (clickjacking), pass on only the site name
   // when a link is followed, and keep camera, microphone and location off.

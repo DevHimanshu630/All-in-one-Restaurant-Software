@@ -1,0 +1,17 @@
+# Keeps images small and keeps secrets and local data out of them.
+**/node_modules
+**/.next
+**/.next-e2e
+**/dist
+**/dist-e2e
+**/dist-verify
+**/coverage
+**/*.tsbuildinfo
+.git
+.env
+.env.*
+!.env.example
+apps/api/storage
+apps/e2e
+docs
+infra
