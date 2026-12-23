@@ -11,7 +11,7 @@ How development, staging and production are kept apart. Jira: RMS-12.
 | Staging | Try a release before customers get it | Not set up: waits for the hosting decision |
 | Production | Real restaurants | Not set up: waits for the hosting decision |
 
-For now the application runs on a local server. The hosting provider (Hostinger or AWS) is still to be chosen. Everything below is written so the choice does not change the application: it reads its configuration only from environment variables and runs anywhere Node.js 22, PostgreSQL 17 and Redis 7 are available.
+For now the application runs on a local server, and on Railway as an internal demo for the team (see [operations/internal-demo-railway.md](operations/internal-demo-railway.md)). Production will be on AWS once every sprint is done. Everything below is written so the choice does not change the application: it reads its configuration only from environment variables and runs anywhere Node.js 22, PostgreSQL 17 and Redis 7 are available.
 
 ## The rules
 
