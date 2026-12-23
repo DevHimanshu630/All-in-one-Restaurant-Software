@@ -59,6 +59,17 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  // How restaurants pay for their subscription.
+  //   test: a built-in stand-in for a gateway, for development and for the
+  //         team's server. It takes no real money.
+  //   none: online payment is off; payments are recorded by the platform team.
+  // Left empty it is "none" in production and "test" everywhere else.
+  PAYMENT_PROVIDER: z.enum(['none', 'test']).optional(),
+  // Signs the test gateway's messages. Any long random text.
+  PAYMENT_TEST_SECRET: z
+    .string()
+    .optional()
+    .transform((v) => v || undefined),
   // Limits on how often one address may sign in, sign up and so on. On
   // everywhere except in automated tests, which sign in hundreds of times.
   RATE_LIMIT: z.enum(['on', 'off']).optional(),

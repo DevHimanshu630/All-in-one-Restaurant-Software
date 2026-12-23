@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { type Selectable, sql, type Transaction } from 'kysely';
 import type { AuthContext } from '../auth/auth.types.js';
 import { ApiException } from '../common/api-error.js';
@@ -9,6 +9,7 @@ import {
   toLimitOffset,
 } from '../common/pagination.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
+import { EntitlementsService } from '../subscriptions/entitlements.service.js';
 import type {
   Database,
   MenuCategoriesTable,
@@ -100,6 +101,8 @@ export class MenuService {
   constructor(
     private readonly tenantDb: TenantDbService,
     private readonly files: FilesService,
+    // Absent in tests that put the app together without subscriptions.
+    @Optional() private readonly entitlements?: EntitlementsService,
   ) {}
 
   // --- GST rates -------------------------------------------------------------
@@ -501,6 +504,12 @@ export class MenuService {
       return await this.tenantDb.run(async (trx) => {
         await this.assertSharedMenu(trx, actor);
         await this.assertCategory(trx, input.categoryId);
+        // The plan says how many the restaurant may have.
+        await this.entitlements?.assertRoomFor(
+          trx,
+          actor.tenantId,
+          'menu_items',
+        );
         if (input.taxRateId) await this.assertTaxRate(trx, input.taxRateId);
         assertServedHours(
           input.availableFrom ?? null,

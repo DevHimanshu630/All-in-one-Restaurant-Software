@@ -29,7 +29,8 @@ export interface AuditRecord {
 }
 
 const INDIA = '+05:30';
-const SECRET = /pass(word)?|token|secret|hash|otp|code/i;
+// A sign-in code is a secret; a plan code or a PIN code is not.
+const SECRET = /pass(word|code)?|token|secret|hash|otp|^(login|signIn|verification)?code$/i;
 
 /** Drops anything that looks like a secret, in case a caller passes one by mistake. */
 export function withoutSecrets(

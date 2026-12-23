@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import type { Selectable, Transaction } from 'kysely';
 import type { AuthContext } from '../auth/auth.types.js';
 import { ApiException } from '../common/api-error.js';
@@ -10,6 +10,7 @@ import {
   toLimitOffset,
 } from '../common/pagination.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
+import { EntitlementsService } from '../subscriptions/entitlements.service.js';
 import type { Database, OutletsTable } from '../database/types.js';
 import { RequestContext } from '../logging/request-context.js';
 import type {
@@ -125,7 +126,11 @@ function rethrowDuplicate(error: unknown): never {
 /** The outlets (branches) of one restaurant. */
 @Injectable()
 export class OutletsService {
-  constructor(private readonly tenantDb: TenantDbService) {}
+  constructor(
+    private readonly tenantDb: TenantDbService,
+    // Absent in tests that put the app together without subscriptions.
+    @Optional() private readonly entitlements?: EntitlementsService,
+  ) {}
 
   /** The outlets the person may work with: all of them for an owner. */
   async list(
@@ -180,6 +185,8 @@ export class OutletsService {
     checkGst(input.gstType, input.gstin ?? null, input.state);
     try {
       return await this.tenantDb.run(async (trx) => {
+        // The plan says how many the restaurant may have.
+        await this.entitlements?.assertRoomFor(trx, actor.tenantId, 'outlets');
         // A new branch starts with the hours and business day of the first
         // one, which most branches of a restaurant share.
         const first = await trx

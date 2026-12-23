@@ -146,6 +146,40 @@ async function protectPlatformTables(db: Kysely<unknown>): Promise<void> {
     await sql`revoke update, delete, truncate on platform_audit_logs from ${sql.id(platform)}`.execute(
       db,
     );
+  // Subscriptions: the restaurant account reads its own plan, invoices and
+  // payments, and changes none of them. A restaurant must not be able to
+  // make itself "paid" through any bug in restaurant code.
+  for (const table of [
+    'subscription_plans',
+    'plan_prices',
+    'plan_entitlements',
+    'subscriptions',
+    'subscription_events',
+    'subscription_invoices',
+    'subscription_payments',
+    'subscription_reminders',
+  ]) {
+    if (await exists(table))
+      await sql`revoke insert, update, delete, truncate on ${sql.table(table)} from ${sql.id(app)}`.execute(
+        db,
+      );
+  }
+  for (const table of [
+    'subscription_invoice_sequences',
+    'payment_webhook_events',
+  ]) {
+    if (await exists(table))
+      await sql`revoke all on ${sql.table(table)} from ${sql.id(app)}`.execute(
+        db,
+      );
+  }
+  // What happened and what was charged can only be added to.
+  for (const table of ['subscription_events']) {
+    if (await exists(table))
+      await sql`revoke update, delete, truncate on ${sql.table(table)} from ${sql.id(platform)}`.execute(
+        db,
+      );
+  }
 }
 
 function report(action: string, { error, results }: MigrationResultSet): void {

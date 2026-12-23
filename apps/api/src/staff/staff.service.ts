@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { type Selectable, sql, type Transaction } from 'kysely';
 import type { AuthContext } from '../auth/auth.types.js';
 import { hashPassword } from '../auth/password.js';
@@ -10,6 +10,7 @@ import {
   toLimitOffset,
 } from '../common/pagination.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
+import { EntitlementsService } from '../subscriptions/entitlements.service.js';
 import type { Database, UserRole, UsersTable } from '../database/types.js';
 import { RequestContext } from '../logging/request-context.js';
 import type {
@@ -63,7 +64,11 @@ const conflict = (code: string, message: string) =>
  */
 @Injectable()
 export class StaffService {
-  constructor(private readonly tenantDb: TenantDbService) {}
+  constructor(
+    private readonly tenantDb: TenantDbService,
+    // Absent in tests that put the app together without subscriptions.
+    @Optional() private readonly entitlements?: EntitlementsService,
+  ) {}
 
   /**
    * The people the caller may see: everyone for an owner. A manager sees
@@ -148,6 +153,8 @@ export class StaffService {
 
     try {
       const staff = await this.tenantDb.run(async (trx) => {
+        // The plan says how many the restaurant may have.
+        await this.entitlements?.assertRoomFor(trx, actor.tenantId, 'staff');
         const outletIds =
           input.role === 'owner'
             ? []

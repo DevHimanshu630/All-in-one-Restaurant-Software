@@ -46,6 +46,7 @@ import {
   sessionListSchema,
   SessionsService,
 } from './sessions.service.js';
+import { AllowedWhenReadOnly } from '../subscriptions/subscription.decorators.js';
 
 const sessionIdSchema = z.uuid({ error: 'Invalid session id.' });
 
@@ -55,6 +56,8 @@ function clientInfo(req: Request): ClientInfo {
 
 @ApiTags('Authentication')
 @Controller('auth')
+// Signing in and out, and changing a password, work whatever the subscription.
+@AllowedWhenReadOnly()
 export class AuthController {
   constructor(
     private readonly auth: AuthService,

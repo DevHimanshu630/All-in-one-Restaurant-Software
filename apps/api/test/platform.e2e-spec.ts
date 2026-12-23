@@ -844,13 +844,10 @@ describe('Platform administrator area (e2e)', () => {
         trialDays: 21,
         graceDays: 5,
       });
-      expect(res.body).toEqual({ trialDays: 21, graceDays: 5 });
+      expect(res.body).toMatchObject({ trialDays: 21, graceDays: 5 });
       expect(
         (await as(sunil.cookie).get('/settings')).body.subscription,
-      ).toEqual({
-        trialDays: 21,
-        graceDays: 5,
-      });
+      ).toMatchObject({ trialDays: 21, graceDays: 5 });
       const status = await http().get('/api/v1/platform-status');
       expect(status.body.support.email).toBe(`help-${RUN}@rms.example`);
       const entry = (await auditOf('settings.changed')).find(
@@ -859,7 +856,7 @@ describe('Platform administrator area (e2e)', () => {
       expect(entry).toMatchObject({
         actor_id: asha.id,
         old_values: before,
-        new_values: { trialDays: 21, graceDays: 5 },
+        new_values: expect.objectContaining({ trialDays: 21, graceDays: 5 }),
       });
     });
   });
