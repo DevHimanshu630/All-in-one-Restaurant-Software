@@ -15,6 +15,16 @@ export interface Dashboard {
     setupNotFinished: number;
     inactive: number;
   };
+  /** Where subscriptions stand today. */
+  subscriptions: {
+    trial: number;
+    paying: number;
+    grace: number;
+    readOnly: number;
+    cancelled: number;
+    /** Trials that end within three days. */
+    trialsEndingSoon: number;
+  };
   inactiveAfterDays: number;
   latestSignUps: {
     id: string;
@@ -49,6 +59,24 @@ export class DashboardService {
   async summary(): Promise<Dashboard> {
     const db = this.platform.db;
     const quietSince = shiftDate(indiaDay(), -(INACTIVE_AFTER_DAYS - 1));
+    const subscriptions = await sql<{
+      trial: number;
+      paying: number;
+      grace: number;
+      read_only: number;
+      cancelled: number;
+      ending: number;
+    }>`
+      select
+        count(*) filter (where status = 'trial')::int as trial,
+        count(*) filter (where status = 'active')::int as paying,
+        count(*) filter (where status = 'grace')::int as grace,
+        count(*) filter (where status in ('restricted', 'pending'))::int as read_only,
+        count(*) filter (where status = 'cancelled')::int as cancelled,
+        count(*) filter (where status = 'trial' and trial_ends_at <= now() + interval '3 days')::int as ending
+      from subscriptions
+    `.execute(db);
+    const sub = subscriptions.rows[0];
     const [counts, latest, suspended, actions] = await Promise.all([
       sql<{
         total: number;
@@ -114,6 +142,14 @@ export class DashboardService {
         newLast30Days: c.new30,
         setupNotFinished: c.setup,
         inactive: c.inactive,
+      },
+      subscriptions: {
+        trial: sub.trial,
+        paying: sub.paying,
+        grace: sub.grace,
+        readOnly: sub.read_only,
+        cancelled: sub.cancelled,
+        trialsEndingSoon: sub.ending,
       },
       inactiveAfterDays: INACTIVE_AFTER_DAYS,
       latestSignUps: latest.map((row) => ({

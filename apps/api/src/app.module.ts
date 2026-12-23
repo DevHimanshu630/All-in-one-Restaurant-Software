@@ -22,6 +22,7 @@ import { RealtimeModule } from './realtime/realtime.module.js';
 import { RestaurantModule } from './restaurant/restaurant.module.js';
 import { FilesModule } from './storage/files.module.js';
 import { StaffModule } from './staff/staff.module.js';
+import { SubscriptionsModule } from './subscriptions/subscriptions.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -56,6 +57,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     RecipesModule,
     PurchasingModule,
     PlatformModule,
+    SubscriptionsModule,
   ],
 })
 export class AppModule {}

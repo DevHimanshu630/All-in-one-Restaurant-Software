@@ -54,6 +54,7 @@ import {
 } from './recipes.schemas.js';
 import { RecipesService } from './recipes.service.js';
 import { SaleStockService } from './sale-stock.service.js';
+import { RequireFeature } from '../subscriptions/subscription.decorators.js';
 
 const MISSING = {
   status: 404,
@@ -72,6 +73,7 @@ const retrySchema = z.object({
 
 @ApiTags('Recipes')
 @Controller('recipes')
+@RequireFeature('recipes')
 export class RecipesController {
   constructor(
     private readonly recipes: RecipesService,
@@ -251,6 +253,7 @@ export class RecipesController {
 
 @ApiTags('Recipes')
 @Controller('outlets/:outletId/recipes')
+@RequireFeature('recipes')
 export class OutletRecipesController {
   constructor(
     private readonly kitchen: KitchenStockService,

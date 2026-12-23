@@ -73,6 +73,10 @@ describe('platform settings', () => {
     expect(SETTING_SHAPES.subscription.parse({})).toEqual({
       trialDays: 14,
       graceDays: 7,
+      trialPlanCode: 'pro',
+      gstRateBps: 1800,
+      sac: '997331',
+      pricesIncludeGst: false,
     });
     expect(SETTING_SHAPES.maintenance.parse({})).toEqual({
       on: false,

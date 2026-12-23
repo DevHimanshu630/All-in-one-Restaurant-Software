@@ -17,6 +17,8 @@ async function bootstrap(env: Env) {
     // Live-update streams stay open for hours. Without this a stop or a
     // restart waits for every one of them to end by itself.
     forceCloseConnections: true,
+    // The payment gateway signs the exact bytes it sends; keep them to check.
+    rawBody: true,
   });
   configureApp(app);
   const docs = setupApiDocs(app, env);

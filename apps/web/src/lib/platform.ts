@@ -16,7 +16,11 @@ export type PlatformPermission =
   | "audit.view"
   | "announcements.manage"
   | "usage.view"
-  | "health.view";
+  | "health.view"
+  | "plans.view"
+  | "plans.manage"
+  | "subscriptions.manage"
+  | "reports.view";
 
 export interface PlatformUser {
   id: string;
@@ -27,9 +31,9 @@ export interface PlatformUser {
 }
 
 export const PLATFORM_ROLES: { value: PlatformRole; label: string; does: string }[] = [
-  { value: "owner", label: "Owner", does: "Everything, including the team, the settings and the audit log." },
+  { value: "owner", label: "Owner", does: "Everything, including plans and prices, the team, the settings and the audit log." },
   { value: "support", label: "Support", does: "Looks after restaurants: activate, suspend, announcements, usage and health." },
-  { value: "finance", label: "Finance", does: "Reads restaurants and usage. Cannot change anything." },
+  { value: "finance", label: "Finance", does: "Subscriptions and money: records payments, extends trials and grace periods, reads revenue. Cannot change plans." },
 ];
 export const roleLabel = (role: PlatformRole) => PLATFORM_ROLES.find((r) => r.value === role)?.label ?? role;
 
@@ -70,6 +74,7 @@ export interface Dashboard {
     setupNotFinished: number;
     inactive: number;
   };
+  subscriptions: { trial: number; paying: number; grace: number; readOnly: number; cancelled: number; trialsEndingSoon: number };
   inactiveAfterDays: number;
   latestSignUps: { id: string; name: string; city: string | null; signedUpAt: string }[];
   suspended: { id: string; name: string; suspendedAt: string | null; reason: string | null }[];
@@ -87,6 +92,8 @@ export interface RestaurantRow {
   status: RestaurantStatus;
   owner: { name: string; email: string | null; mobile: string | null } | null;
   outlets: number;
+  plan: { code: string; name: string } | null;
+  subscription: "trial" | "pending" | "active" | "grace" | "restricted" | "cancelled" | null;
   setupFinished: boolean;
   signedUpAt: string;
 }
@@ -120,6 +127,8 @@ export interface RestaurantFilters {
   status?: RestaurantStatus | "";
   inactive?: boolean;
   newWithinDays?: number;
+  plan?: string;
+  subscription?: string;
   sort?: string;
   pageSize?: number;
 }
@@ -134,6 +143,8 @@ export const listRestaurants = (f: RestaurantFilters, signal?: AbortSignal) =>
       status: f.status || undefined,
       inactive: f.inactive ? "yes" : undefined,
       newWithinDays: f.newWithinDays,
+      plan: f.plan || undefined,
+      subscription: f.subscription || undefined,
       sort: f.sort,
     },
   });
@@ -186,7 +197,7 @@ export interface PlatformSettings {
     gstin: string;
   };
   support: { email: string; phone: string };
-  subscription: { trialDays: number; graceDays: number };
+  subscription: { trialDays: number; graceDays: number; trialPlanCode: string; gstRateBps: number; sac: string; pricesIncludeGst: boolean };
   maintenance: { on: boolean; message: string };
 }
 export const getSettings = (signal?: AbortSignal) => api<PlatformSettings>(`${P}/settings`, { signal });
@@ -305,6 +316,9 @@ export const AUDIT_AREAS = [
   { value: "settings", label: "Settings" },
   { value: "template", label: "Automatic messages" },
   { value: "announcement", label: "Announcements" },
+  { value: "plan", label: "Plans" },
+  { value: "subscription", label: "Subscriptions" },
+  { value: "report", label: "Reports" },
   { value: "auth", label: "Sign-ins" },
   { value: "audit", label: "Exports" },
 ];
@@ -333,6 +347,19 @@ const ACTIONS: Record<string, string> = {
   "auth.sign_in_failed": "Sign-in failed",
   "auth.password_chosen": "Chose a new password",
   "audit.exported": "Exported the audit log",
+  "plan.created": "Created a plan",
+  "plan.changed": "Changed a plan's details",
+  "plan.activated": "Put a plan on offer",
+  "plan.archived": "Archived a plan",
+  "plan.deleted": "Deleted a plan",
+  "plan.price_changed": "Changed a plan's price",
+  "plan.contents_changed": "Changed what a plan includes",
+  "subscription.activated_manually": "Activated a subscription for a payment recorded by hand",
+  "subscription.payment_recorded": "Recorded a payment",
+  "subscription.trial_extended": "Extended a trial",
+  "subscription.grace_extended": "Gave more time to pay a renewal",
+  "subscription.cancelled_by_restaurant": "The restaurant cancelled its subscription",
+  "report.revenue_exported": "Exported the revenue report",
 };
 const SETTING_NAMES: Record<string, string> = {
   billing: "Billing identity",

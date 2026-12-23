@@ -95,6 +95,7 @@ import {
 import { STANDARD_UNITS } from './quantity.js';
 import { StockService } from './stock.service.js';
 import { TransfersService } from './transfers.service.js';
+import { RequireFeature } from '../subscriptions/subscription.decorators.js';
 
 const FORBIDDEN = {
   status: 403,
@@ -126,6 +127,7 @@ const LOOK_UP = [
 
 @ApiTags('Inventory')
 @Controller('inventory')
+@RequireFeature('inventory')
 export class InventoryController {
   constructor(
     private readonly catalog: CatalogService,
@@ -661,6 +663,7 @@ export class InventoryController {
 
 @ApiTags('Inventory')
 @Controller('outlets/:outletId/inventory')
+@RequireFeature('inventory')
 export class OutletInventoryController {
   constructor(
     private readonly documents: DocumentsService,

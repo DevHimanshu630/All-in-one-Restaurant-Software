@@ -12,6 +12,7 @@ import { readFormError } from "@/lib/auth";
 import { activateRestaurant, describeAction, formatDay, getRestaurant, type RestaurantDetail, suspendRestaurant } from "@/lib/platform";
 import { formatDateTime, formatMobile } from "@/lib/staff";
 import { NeedsPlatformPermission, usePlatform } from "./platform-shell";
+import { RestaurantSubscriptionPanel } from "./restaurant-subscription";
 import { StatusBadge } from "./restaurants-page";
 import { Done, Failed, Field, Panel, useLoad } from "./shared";
 
@@ -234,7 +235,7 @@ function Detail({ id }: { id: string }) {
         </div>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <Panel className="p-5 xl:col-span-2">
           <h2 className="mb-4 text-sm font-semibold text-ink">Account</h2>
           <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
@@ -245,13 +246,13 @@ function Detail({ id }: { id: string }) {
             <Field label="Legal name">{r.legalName ?? "Not given"}</Field>
             <Field label="Restaurant contact">{[r.email, r.phone].filter(Boolean).join(" · ") || "Not given"}</Field>
             <Field label="Address">{[r.address, r.state].filter(Boolean).join(", ") || "Not given"}</Field>
-            <Field label="Subscription">Starts with the subscription module</Field>
+            <Field label="Plan">{r.plan ? r.plan.name : "No subscription"}</Field>
           </dl>
         </Panel>
 
         <Panel className="p-5">
           <h2 className="text-sm font-semibold text-ink">Usage</h2>
-          <p className="mb-4 mt-0.5 text-sm text-muted">Counts only. Plan limits are compared here once plans exist.</p>
+          <p className="mb-4 mt-0.5 text-sm text-muted">Counts only.</p>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
             <Field label="Active staff">{r.usage.activeStaff}</Field>
             <Field label="Active outlets">{r.usage.activeOutlets}</Field>
@@ -260,6 +261,16 @@ function Detail({ id }: { id: string }) {
             <Field label="Last active">{formatDay(r.usage.lastActiveOn)}</Field>
           </dl>
         </Panel>
+
+        <div className="xl:col-span-3">
+          <RestaurantSubscriptionPanel
+            restaurant={r}
+            onChanged={(message) => {
+              setDone(message);
+              setTurn((n) => n + 1);
+            }}
+          />
+        </div>
 
         <Panel className="xl:col-span-2">
           <h2 className="border-b border-line px-4 py-3 text-sm font-semibold text-ink">

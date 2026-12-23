@@ -49,6 +49,7 @@ import {
 } from './kitchen.schemas.js';
 import { KitchenService } from './kitchen.service.js';
 import { StationsService } from './stations.service.js';
+import { RequireFeature } from '../subscriptions/subscription.decorators.js';
 
 const FORBIDDEN = {
   status: 403,
@@ -70,6 +71,7 @@ const WRONG_STEP = {
 
 @ApiTags('Kitchen')
 @Controller('outlets/:outletId/kitchen')
+@RequireFeature('kitchen_display')
 @RequirePermission('kitchen.use')
 export class OutletKitchenController {
   constructor(
@@ -208,6 +210,7 @@ export class OutletKitchenController {
 
 @ApiTags('Kitchen')
 @Controller('kitchen')
+@RequireFeature('kitchen_display')
 @RequirePermission('kitchen.use')
 export class KitchenController {
   constructor(

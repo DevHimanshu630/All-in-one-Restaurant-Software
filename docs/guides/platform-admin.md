@@ -19,7 +19,7 @@ Everything you do here is recorded with your name.
 |---|---|---|
 | Owner | The people responsible for the platform | Everything, including the team, the settings and the audit log |
 | Support | Day-to-day help for restaurants | See restaurants, suspend and activate, announcements, usage, health |
-| Finance | Accounts | See restaurants and usage. Cannot change anything |
+| Finance | Accounts | See restaurants, usage and plans; record payments; extend a trial or a grace period; subscription numbers and revenue |
 
 ## Everyday tasks
 
@@ -32,6 +32,11 @@ Everything you do here is recorded with your name.
 | Tell restaurants something | Notifications → New. Choose every restaurant or some, and when it starts and ends |
 | Change what an automatic email says | Notifications → Automatic messages |
 | Find restaurants that stopped using RMS | Usage → Only inactive |
+| Change a plan, its price or what it includes | Plans (owners only) |
+| A restaurant paid by bank transfer | Open the restaurant → Record payment (or Activate), with the reference and a reason |
+| Give a restaurant more trial days, or more time to pay | Open the restaurant → Extend trial / Give more time |
+| See who has not paid a renewal | Subscriptions → Renewals |
+| Revenue and GST for the accountant | Revenue → Download CSV |
 | Check that RMS is working | Health |
 | Add a colleague | Team → Invite (owners only) |
 | See who did what | Audit log (owners only). Download CSV for a copy |
@@ -41,7 +46,6 @@ Everything you do here is recorded with your name.
 
 - A restaurant's orders, customers, sales or staff. This area shows account details and counts only.
 - A way to sign in as a restaurant.
-- Plans, subscriptions and revenue. They arrive with the subscription module.
 
 ## Rules
 

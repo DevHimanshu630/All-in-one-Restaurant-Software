@@ -25,6 +25,7 @@ import {
 import type { UserRole } from '../database/types.js';
 import { effectivePermissions, permissionsFor } from './permissions.js';
 import { PlatformSettingsService } from '../platform/platform-settings.service.js';
+import { startSubscription } from '../subscriptions/start-subscription.js';
 
 export interface ClientInfo {
   ip?: string;
@@ -90,6 +91,8 @@ export class AuthService {
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + SESSION_MAX_MS);
 
+    const subscription = await this.settings?.get('subscription');
+
     try {
       const session = await this.platform.db
         .transaction()
@@ -102,6 +105,9 @@ export class AuthService {
             })
             .returning(['id', 'name'])
             .executeTakeFirstOrThrow();
+          // The free trial (or, with no trial, the wait for a first payment).
+          if (subscription)
+            await startSubscription(trx, tenant.id, subscription);
           // Every restaurant starts with one outlet, so an owner with a single
           // location never has to set one up.
           const outlet = await trx

@@ -20,7 +20,9 @@ export type NavIcon =
   | "announcements"
   | "audit"
   | "usage"
-  | "health";
+  | "health"
+  | "plans"
+  | "revenue";
 
 export interface NavItem {
   label: string;
@@ -29,6 +31,8 @@ export interface NavItem {
   href?: string;
   /** Hidden from users whose role has none of these permissions. */
   permission?: string | string[];
+  /** Not in the restaurant's plan: shown with a lock, leading to the upgrade page. */
+  locked?: boolean;
 }
 
 /** Sidebar of the restaurant (tenant) area. Add `href` as each module ships. */
@@ -53,6 +57,8 @@ export const TENANT_NAV: NavItem[] = [
   { label: "Activity", icon: "activity", href: "/activity", permission: "audit.view" },
   // The business profile and the defaults for every outlet are the owner's.
   { label: "Settings", icon: "settings", href: "/settings/restaurant", permission: "business.manage" },
+  // The plan, what it costs and the invoices. The owner's alone.
+  { label: "Subscription", icon: "subscriptions", href: "/settings/subscription", permission: "subscription.manage" },
 ];
 
 /** Sidebar of the platform (super admin) area. */
@@ -66,6 +72,7 @@ export const PLATFORM_NAV: NavItem[] = [
   { label: "Team", icon: "team", href: "/platform/team", permission: "team.manage" },
   { label: "Audit log", icon: "audit", href: "/platform/audit", permission: "audit.view" },
   { label: "Settings", icon: "settings", href: "/platform/settings", permission: ["settings.view", "settings.manage"] },
-  // Plans, subscriptions and revenue arrive with the subscription module.
-  { label: "Subscriptions", icon: "subscriptions" },
+  { label: "Plans", icon: "plans", href: "/platform/plans", permission: ["plans.view", "plans.manage"] },
+  { label: "Subscriptions", icon: "subscriptions", href: "/platform/subscriptions", permission: ["reports.view", "subscriptions.manage"] },
+  { label: "Revenue", icon: "revenue", href: "/platform/revenue", permission: "reports.view" },
 ];

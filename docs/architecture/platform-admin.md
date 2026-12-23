@@ -25,6 +25,9 @@ Fixed in code (`platform.permissions.ts`); changing them is a code change, revie
 |---|---|---|---|
 | See restaurants and usage | Yes | Yes | Yes |
 | Activate and suspend a restaurant | Yes | Yes | No |
+| Change plans and prices | Yes | No | No |
+| Record payments, extend trials and grace periods | Yes | No | Yes |
+| Subscription numbers and revenue | Yes | No | Yes |
 | Announcements and automatic messages | Yes | Yes | No |
 | Health | Yes | Yes | No |
 | Read settings | Yes | Yes | Yes |
@@ -32,7 +35,7 @@ Fixed in code (`platform.permissions.ts`); changing them is a code change, revie
 | Manage the team | Yes | No | No |
 | Read the audit log | Yes | No | No |
 
-Plans and revenue reports join Finance when subscriptions are built.
+Finance also records payments made outside the gateway, extends trials and grace periods, and reads the subscription numbers and revenue.
 
 The platform always has an owner who can sign in: the last active owner cannot be deactivated or given another role. Nobody can deactivate their own account.
 
@@ -94,10 +97,12 @@ Secrets (the mail server password, storage keys) are **not** settings. They stay
 - The Health screen shows the API, database, Redis, each background job (last good run, last failure and its error) and the work waiting for them. A job reports a change of state at once, so a failure shows within the screen's 30-second refresh.
 - Outside services (email, file storage today) record each call. The screen shows last success, last failure, the share that failed in 24 hours and recent errors. Addresses, email addresses and anything after a password-like word are removed from an error before it is stored.
 
+## Plans, subscriptions and revenue
+
+Built in the sprint after this area: see [subscriptions.md](subscriptions.md). Two more permissions came with it: `subscriptions.manage` (owner and finance: record payments, extend trials and grace periods) and `reports.view` (owner and finance: subscription numbers and revenue). Only the owner changes plans and prices; support and finance can read them.
+
 ## Not built yet, and why
 
 | | Waits for |
 |---|---|
-| Plans screen, subscription statistics, revenue reports (RMS-308, 309, 310) | The subscription module (plans, subscriptions, invoices) |
-| Trials, renewals and "close to a plan limit" on these screens | The same |
 | Payment gateway, SMS, WhatsApp on the Health screen | Those services being connected |

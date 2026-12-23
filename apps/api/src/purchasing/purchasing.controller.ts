@@ -52,6 +52,7 @@ import {
 } from './purchasing.schemas.js';
 import { RequisitionsService } from './requisitions.service.js';
 import { SuppliersService } from './suppliers.service.js';
+import { RequireFeature } from '../subscriptions/subscription.decorators.js';
 
 const MISSING = {
   status: 404,
@@ -70,6 +71,7 @@ const SEE_ORDERS = ['purchasing.manage', 'purchasing.approve'] as const;
 
 @ApiTags('Purchasing')
 @Controller('purchasing')
+@RequireFeature('purchasing')
 export class PurchasingController {
   constructor(
     private readonly suppliers: SuppliersService,
@@ -409,6 +411,7 @@ export class PurchasingController {
 
 @ApiTags('Purchasing')
 @Controller('outlets/:outletId/purchasing')
+@RequireFeature('purchasing')
 export class OutletPurchasingController {
   constructor(
     private readonly requisitions: RequisitionsService,

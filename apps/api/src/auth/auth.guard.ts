@@ -21,6 +21,12 @@ import {
 } from '../platform/platform.decorators.js';
 import type { PlatformPermission } from '../platform/platform.permissions.js';
 import type { PlatformRequest } from '../platform/platform.types.js';
+import { FEATURES, type FeatureKey } from '../subscriptions/entitlements.js';
+import { EntitlementsService } from '../subscriptions/entitlements.service.js';
+import {
+  REQUIRED_FEATURE,
+  WHEN_READ_ONLY,
+} from '../subscriptions/subscription.decorators.js';
 
 /**
  * Applied to every endpoint. An endpoint is private unless it is marked
@@ -32,6 +38,7 @@ export class AuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     // Absent in tests that put the app together without the platform area.
     @Optional() private readonly settings?: PlatformSettingsService,
+    @Optional() private readonly entitlements?: EntitlementsService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -93,7 +100,46 @@ export class AuthGuard implements CanActivate {
         'You do not have permission to do this.',
       );
     }
+    if (this.entitlements) await this.subscription(req, targets);
     return true;
+  }
+
+  /**
+   * What the restaurant's subscription allows, checked after what the
+   * person's role allows.
+   * - A restaurant that is read-only (trial over, renewal unpaid for too
+   *   long, cancelled) can read everything and change nothing, except to
+   *   sign out and to pay.
+   * - A part of the product that is not in the plan is closed, reading too.
+   */
+  private async subscription(
+    req: AuthedRequest,
+    targets: Parameters<Reflector['getAllAndOverride']>[1],
+  ): Promise<void> {
+    const feature = this.reflector.getAllAndOverride<FeatureKey | undefined>(
+      REQUIRED_FEATURE,
+      targets,
+    );
+    const changes = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+    const guarded =
+      changes &&
+      !this.reflector.getAllAndOverride<boolean>(WHEN_READ_ONLY, targets);
+    if (!feature && !guarded) return;
+    const entitlements = await this.entitlements!.for(req.auth!.tenantId);
+    if (guarded && entitlements.access === 'read_only')
+      throw new ApiException(
+        403,
+        'SUBSCRIPTION_READ_ONLY',
+        entitlements.status === 'cancelled'
+          ? 'Your subscription has ended, so nothing can be changed. Your data is safe. The owner can subscribe again under Settings → Subscription.'
+          : 'Your subscription needs a payment, so nothing can be changed for now. Your data is safe. The owner can pay under Settings → Subscription.',
+      );
+    if (feature && !entitlements.features[feature])
+      throw new ApiException(
+        403,
+        'FEATURE_NOT_IN_PLAN',
+        `${FEATURES[feature].label} is not part of the ${entitlements.plan.name} plan. The owner can upgrade under Settings → Subscription.`,
+      );
   }
 
   /**

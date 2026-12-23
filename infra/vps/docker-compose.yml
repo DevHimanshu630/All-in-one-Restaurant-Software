@@ -55,6 +55,9 @@ services:
       STORAGE_DRIVER: local
       STORAGE_LOCAL_DIR: storage
       SENTRY_DSN: ${SENTRY_DSN:-}
+      # Subscription payments: empty means the test stand-in outside production.
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-}
+      PAYMENT_TEST_SECRET: ${PAYMENT_TEST_SECRET:-}
       # Shown on the platform's Health screen. Set by deploy.sh.
       APP_VERSION: ${APP_VERSION:-}
     depends_on:

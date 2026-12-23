@@ -17,4 +17,11 @@ export const PLATFORM_WIDE_TABLES: readonly string[] = [
   'announcements',
   'integration_events',
   'job_status',
+  // Subscription plans and what they cost and include: the platform's own
+  // catalogue. The restaurant account may read them, never write them.
+  'subscription_plans',
+  'plan_prices',
+  'plan_entitlements',
+  'subscription_invoice_sequences',
+  'payment_webhook_events',
 ];

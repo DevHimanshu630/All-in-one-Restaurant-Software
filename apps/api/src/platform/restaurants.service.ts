@@ -9,7 +9,7 @@ import {
   toLimitOffset,
 } from '../common/pagination.js';
 import { PlatformDbService } from '../database/platform-db.service.js';
-import type { TenantStatus } from '../database/types.js';
+import type { SubscriptionStatus, TenantStatus } from '../database/types.js';
 import { MailService } from '../mail/mail.service.js';
 import { PlatformAuditService } from './platform-audit.service.js';
 import { PlatformSettingsService } from './platform-settings.service.js';
@@ -34,6 +34,9 @@ interface ListRow {
   owner_name: string | null;
   owner_email: string | null;
   owner_mobile: string | null;
+  plan_name?: string | null;
+  plan_code?: string | null;
+  subscription_status?: SubscriptionStatus | null;
   total: string;
 }
 
@@ -71,8 +74,11 @@ export class RestaurantsService {
       select t.id, t.name, t.city, t.status, t.onboarding_completed_at, t.created_at,
         (select count(*)::int from outlets o where o.tenant_id = t.id) as outlets,
         owner.name as owner_name, owner.email as owner_email, owner.mobile as owner_mobile,
+        plan.name as plan_name, plan.code as plan_code, sub.status as subscription_status,
         count(*) over () as total
       from tenants t
+      left join subscriptions sub on sub.tenant_id = t.id
+      left join subscription_plans plan on plan.id = sub.plan_id
       left join lateral (
         select u.name, u.email, u.mobile from users u
         where u.tenant_id = t.id and u.role = 'owner'
@@ -87,6 +93,8 @@ export class RestaurantsService {
                   and (u.email ilike ${like} or u.mobile ilike ${like})))`
             : sql``
         }
+        ${query.plan ? sql`and plan.code = ${query.plan}` : sql``}
+        ${query.subscription ? sql`and sub.status = ${query.subscription}` : sql``}
         ${
           query.newWithinDays
             ? sql`and t.created_at >= now() - make_interval(days => ${query.newWithinDays})`
@@ -123,6 +131,20 @@ export class RestaurantsService {
       .executeTakeFirst();
     if (!tenant) throw notFound();
     const since = shiftDate(indiaDay(), -29);
+    const subscription = await db
+      .selectFrom('subscriptions')
+      .innerJoin(
+        'subscription_plans',
+        'subscription_plans.id',
+        'subscriptions.plan_id',
+      )
+      .select([
+        'subscriptions.status',
+        'subscription_plans.code',
+        'subscription_plans.name',
+      ])
+      .where('subscriptions.tenant_id', '=', id)
+      .executeTakeFirst();
     const [history, owner, outlets, staff, usage] = await Promise.all([
       db
         .selectFrom('platform_audit_logs')
@@ -182,6 +204,9 @@ export class RestaurantsService {
         owner_name: owner?.name ?? null,
         owner_email: owner?.email ?? null,
         owner_mobile: owner?.mobile ?? null,
+        plan_name: subscription?.name ?? null,
+        plan_code: subscription?.code ?? null,
+        subscription_status: subscription?.status ?? null,
       }),
       legalName: tenant.legal_name,
       phone: tenant.phone,
@@ -359,6 +384,8 @@ function toRow(row: Omit<ListRow, 'total'>): RestaurantRow {
         }
       : null,
     outlets: row.outlets,
+    plan: row.plan_name ? { code: row.plan_code!, name: row.plan_name } : null,
+    subscription: row.subscription_status ?? null,
     setupFinished: row.onboarding_completed_at !== null,
     signedUpAt: row.created_at.toISOString(),
   };

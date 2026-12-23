@@ -1440,7 +1440,170 @@ export interface JobStatusTable {
   updated_at: Timestamp;
 }
 
+export type PlanStatus = 'draft' | 'active' | 'archived';
+export type BillingCycle = 'monthly' | 'yearly';
+export type SubscriptionStatus =
+  'trial' | 'pending' | 'active' | 'grace' | 'restricted' | 'cancelled';
+/** A whole number of paise, in an integer column (up to about Rs 2 crore). */
+type Paise = ColumnType<number, number, number>;
+
+export interface SubscriptionPlansTable {
+  id: Generated<string>;
+  code: string;
+  name: string;
+  description: Generated<string>;
+  status: Generated<PlanStatus>;
+  display_order: Generated<number>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface PlanPricesTable {
+  id: Generated<string>;
+  plan_id: string;
+  cycle: BillingCycle;
+  amount_paise: Paise;
+  effective_from: Timestamp;
+  created_by: string | null;
+  created_at: Timestamp;
+}
+
+export interface PlanEntitlementsTable {
+  plan_id: string;
+  key: string;
+  /** true/false for a feature; a number or null ("no limit") for a limit. */
+  value: ColumnType<boolean | number | null, string, string>;
+}
+
+export interface SubscriptionsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  plan_id: string;
+  cycle: Generated<BillingCycle>;
+  price_paise: Generated<number>;
+  status: SubscriptionStatus;
+  trial_started_at: NullableTimestamp;
+  trial_ends_at: NullableTimestamp;
+  current_period_start: NullableTimestamp;
+  current_period_end: NullableTimestamp;
+  grace_ends_at: NullableTimestamp;
+  cancel_at_period_end: Generated<boolean>;
+  cancelled_at: NullableTimestamp;
+  cancel_reason: string | null;
+  next_plan_id: string | null;
+  next_cycle: BillingCycle | null;
+  billing_legal_name: string | null;
+  billing_address_line1: string | null;
+  billing_address_line2: string | null;
+  billing_city: string | null;
+  billing_state_code: string | null;
+  billing_pin_code: string | null;
+  billing_gstin: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface SubscriptionEventsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  type: string;
+  from_status: string | null;
+  to_status: string | null;
+  from_plan_id: string | null;
+  to_plan_id: string | null;
+  actor_kind: 'owner' | 'platform' | 'system';
+  actor_id: string | null;
+  actor_name: string | null;
+  detail: Json;
+  created_at: Timestamp;
+}
+
+export interface SubscriptionInvoiceSequencesTable {
+  fy: string;
+  last_seq: Generated<number>;
+}
+
+export type SubscriptionInvoiceKind = 'first' | 'renewal' | 'upgrade';
+export type SubscriptionInvoiceStatus = 'issued' | 'paid' | 'void';
+
+export interface SubscriptionInvoicesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  number: string;
+  fy: string;
+  seq: number;
+  kind: SubscriptionInvoiceKind;
+  plan_id: string;
+  plan_name: string;
+  cycle: BillingCycle;
+  period_start: RequiredTimestamp;
+  period_end: RequiredTimestamp;
+  description: string;
+  price_paise: Paise;
+  taxable_paise: Paise;
+  gst_rate_bps: number;
+  cgst_paise: Generated<number>;
+  sgst_paise: Generated<number>;
+  igst_paise: Generated<number>;
+  total_paise: Paise;
+  sac: string;
+  seller: Json;
+  buyer: Json;
+  status: Generated<SubscriptionInvoiceStatus>;
+  issued_at: Timestamp;
+  due_at: RequiredTimestamp;
+  paid_at: NullableTimestamp;
+  voided_at: NullableTimestamp;
+  void_reason: string | null;
+}
+
+export type SubscriptionPaymentStatus =
+  'created' | 'succeeded' | 'failed' | 'review' | 'refunded';
+
+export interface SubscriptionPaymentsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  invoice_id: string;
+  amount_paise: Paise;
+  method: string | null;
+  provider: string;
+  provider_order_id: string | null;
+  provider_payment_id: string | null;
+  status: Generated<SubscriptionPaymentStatus>;
+  failure_reason: string | null;
+  recorded_by: string | null;
+  note: string | null;
+  created_at: Timestamp;
+  confirmed_at: NullableTimestamp;
+}
+
+export interface PaymentWebhookEventsTable {
+  id: Generated<string>;
+  provider: string;
+  event_id: string;
+  event_type: string | null;
+  signature_ok: boolean;
+  outcome: string | null;
+  received_at: Timestamp;
+}
+
+export interface SubscriptionRemindersTable {
+  tenant_id: string;
+  key: string;
+  sent_at: Timestamp;
+}
+
 export interface Database {
+  subscription_plans: SubscriptionPlansTable;
+  plan_prices: PlanPricesTable;
+  plan_entitlements: PlanEntitlementsTable;
+  subscriptions: SubscriptionsTable;
+  subscription_events: SubscriptionEventsTable;
+  subscription_invoice_sequences: SubscriptionInvoiceSequencesTable;
+  subscription_invoices: SubscriptionInvoicesTable;
+  subscription_payments: SubscriptionPaymentsTable;
+  payment_webhook_events: PaymentWebhookEventsTable;
+  subscription_reminders: SubscriptionRemindersTable;
   platform_users: PlatformUsersTable;
   platform_sessions: PlatformSessionsTable;
   platform_auth_tokens: PlatformAuthTokensTable;

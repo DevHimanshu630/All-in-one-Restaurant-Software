@@ -99,6 +99,14 @@ export const RESTAURANT_STATUSES = [
   'suspended',
   'cancelled',
 ] as const;
+export const SUBSCRIPTION_STATUSES = [
+  'trial',
+  'pending',
+  'active',
+  'grace',
+  'restricted',
+  'cancelled',
+] as const;
 
 export const listRestaurantsQuery = paginationQuery(
   ['name', 'createdAt', 'outlets'],
@@ -111,6 +119,13 @@ export const listRestaurantsQuery = paginationQuery(
   inactive: z.enum(['yes']).optional(),
   /** Signed up in the last this many days. */
   newWithinDays: z.coerce.number().int().min(1).max(365).optional(),
+  /** The code of the plan the restaurant is on. */
+  plan: z
+    .string()
+    .regex(/^[a-z][a-z0-9_]{1,29}$/)
+    .optional(),
+  /** Where its subscription stands. */
+  subscription: z.enum(SUBSCRIPTION_STATUSES).optional(),
 });
 export type ListRestaurantsQuery = z.infer<typeof listRestaurantsQuery>;
 
@@ -129,6 +144,9 @@ export const restaurantRowSchema = z.object({
   status: z.enum(RESTAURANT_STATUSES),
   owner: ownerSchema,
   outlets: z.number().int(),
+  /** The plan it is on and where its subscription stands. Null for a restaurant with none. */
+  plan: z.object({ code: z.string(), name: z.string() }).nullable(),
+  subscription: z.enum(SUBSCRIPTION_STATUSES).nullable(),
   setupFinished: z.boolean(),
   signedUpAt: z.iso.datetime(),
 });
@@ -310,6 +328,27 @@ export const SETTING_SHAPES = {
       .min(0, { error: 'Days cannot be negative.' })
       .max(60, { error: 'At most 60 days.' })
       .default(7),
+    /** The plan a new restaurant tries during its trial. */
+    trialPlanCode: z
+      .string()
+      .trim()
+      .regex(/^[a-z][a-z0-9_]{1,29}$/, { error: 'Enter a plan code.' })
+      .default('pro'),
+    /** GST charged on subscriptions, in hundredths of a percent: 1800 is 18%. */
+    gstRateBps: z
+      .number({ error: 'Enter the GST rate.' })
+      .int()
+      .min(0, { error: 'The rate cannot be negative.' })
+      .max(2800, { error: 'At most 28%.' })
+      .default(1800),
+    /** The service accounting code printed on invoices. Confirm it with the accountant. */
+    sac: z
+      .string()
+      .trim()
+      .regex(/^\d{4,8}$/, { error: 'A SAC code has 4 to 8 digits.' })
+      .default('997331'),
+    /** Whether plan prices already have GST inside them. */
+    pricesIncludeGst: z.boolean().default(false),
   }),
   /** While on, restaurants cannot use the product and see the message. */
   maintenance: z.object({
