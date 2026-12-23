@@ -55,6 +55,8 @@ services:
       STORAGE_DRIVER: local
       STORAGE_LOCAL_DIR: storage
       SENTRY_DSN: ${SENTRY_DSN:-}
+      # Shown on the platform's Health screen. Set by deploy.sh.
+      APP_VERSION: ${APP_VERSION:-}
     depends_on:
       postgres: { condition: service_healthy }
     networks: [inside]

@@ -14,6 +14,9 @@ async function bootstrap(env: Env) {
     logger: new JsonLogger({ level: env.LOG_LEVEL, format: env.LOG_FORMAT }),
     instrument: ObserveInstrument,
     abortOnError: false,
+    // Live-update streams stay open for hours. Without this a stop or a
+    // restart waits for every one of them to end by itself.
+    forceCloseConnections: true,
   });
   configureApp(app);
   const docs = setupApiDocs(app, env);

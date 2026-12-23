@@ -34,6 +34,7 @@ The API never connects as the owner. `pnpm db:migrate` refuses to run if the app
 Some work is not limited to one tenant: creating a tenant at sign-up, super admin screens, jobs that run across tenants. That code injects `PlatformDbService`. Rules:
 
 - Never inject `PlatformDbService` into a tenant-facing module.
+- The platform administrator area is the main user of this path. Its own tables (team, sessions, audit log, settings) are refused to the app account altogether: see [platform-admin.md](platform-admin.md).
 - Record sensitive use in the audit log.
 - Creating the platform account needs a database user that may grant `BYPASSRLS` (a superuser, or `rds_superuser` on AWS RDS). Check this when the hosting provider is chosen.
 

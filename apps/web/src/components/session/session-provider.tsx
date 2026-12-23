@@ -48,7 +48,7 @@ export function useSession(): SessionContextValue {
 type State =
   | { phase: "loading" }
   | { phase: "ready"; session: Session }
-  | { phase: "failed"; message: string };
+  | { phase: "failed"; message: string; maintenance?: boolean };
 
 const CHANGE_PASSWORD = "/change-password";
 
@@ -95,6 +95,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             error instanceof ApiError
               ? error.message
               : "Something went wrong. Please try again.",
+          // The platform team has closed RMS for a short while.
+          maintenance: error instanceof ApiError && error.code === "MAINTENANCE",
         });
       });
     return () => controller.abort();
@@ -147,7 +149,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         <Spinner label="Loading" />
       ) : (
         <div role="alert" className="max-w-sm text-center">
-          <p className="font-medium text-ink">We could not load your account</p>
+          <p className="font-medium text-ink">{state.maintenance ? "RMS is under maintenance" : "We could not load your account"}</p>
           <p className="mt-1 text-sm text-muted">{state.message}</p>
           <Button
             className="mt-4"

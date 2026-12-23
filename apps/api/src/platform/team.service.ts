@@ -4,7 +4,6 @@ import { ApiException } from '../common/api-error.js';
 import { diff } from '../common/changes.js';
 import { PlatformDbService } from '../database/platform-db.service.js';
 import type { Database } from '../database/types.js';
-import { MailService } from '../mail/mail.service.js';
 import { noticeEmail } from '../mail/templates.js';
 import { PlatformAuditService } from './platform-audit.service.js';
 import { PlatformAuthService } from './platform-auth.service.js';
@@ -29,7 +28,6 @@ export class TeamService {
     private readonly platform: PlatformDbService,
     private readonly audit: PlatformAuditService,
     private readonly auth: PlatformAuthService,
-    private readonly mail: MailService,
   ) {}
 
   async list(actor: PlatformAuth): Promise<Member[]> {
@@ -211,7 +209,7 @@ export class TeamService {
   ): Promise<void> {
     const url = await this.auth.passwordLink(row.id);
     const hours = SET_PASSWORD_MS / 3_600_000;
-    this.mail.sendLater(
+    this.auth.deliver(
       noticeEmail(
         row.email,
         invitation
@@ -238,6 +236,7 @@ export class TeamService {
               footnote: 'If you did not expect this, tell a platform owner.',
             },
       ),
+      url,
     );
   }
 

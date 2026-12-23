@@ -29,7 +29,13 @@ const posts =
 export const RATE_RULES: readonly RateRule[] = [
   {
     name: 'login',
-    matches: posts('/auth/login'),
+    // The platform team's two sign-in steps count with the rest: the second
+    // is a six-digit code, which must not be guessable by trying.
+    matches: posts(
+      '/auth/login',
+      '/platform/auth/login',
+      '/platform/auth/verify',
+    ),
     limit: 10,
     windowSeconds: 60,
   },
@@ -51,6 +57,8 @@ export const RATE_RULES: readonly RateRule[] = [
       '/auth/reset-password',
       '/auth/reset-password/check',
       '/auth/verify-email',
+      '/platform/auth/set-password',
+      '/platform/auth/set-password/check',
     ),
     limit: 20,
     windowSeconds: 900,

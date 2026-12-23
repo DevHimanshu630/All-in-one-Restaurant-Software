@@ -18,6 +18,7 @@ import { SETTING_SHAPES } from '../src/platform/platform.schemas.js';
 import { UsageService } from '../src/platform/usage.service.js';
 
 const RUN = randomUUID().slice(0, 8);
+const STARTED = new Date();
 const P = '/api/v1/platform';
 const PASSWORD = 'blue kettle forty';
 const teamEmail = (name: string) => `${name}-${RUN}@platform-test.example`;
@@ -215,6 +216,8 @@ describe('Platform administrator area (e2e)', () => {
     await sql`
       delete from platform_audit_logs
       where actor_id = any(${team}::uuid[]) or restaurant_id = any(${tenants}::uuid[])
+        -- The sign-in tried with an email nobody has.
+        or (actor_id is null and action = 'auth.sign_in_failed' and created_at >= ${STARTED})
     `.execute(owner);
     if (team.length > 0)
       await platform.db
@@ -1175,12 +1178,10 @@ describe('Platform administrator area (e2e)', () => {
 
   describe('audit log', () => {
     it('finds entries by action, person, restaurant and day', async () => {
-      const byAction = await as(asha.cookie)
-        .get('/audit-logs')
-        .query({
-          action: 'restaurant.suspended',
-          restaurantId: spice.tenantId,
-        });
+      const byAction = await as(asha.cookie).get('/audit-logs').query({
+        action: 'restaurant.suspended',
+        restaurantId: spice.tenantId,
+      });
       expect(byAction.status).toBe(200);
       expect(byAction.body.data).toHaveLength(1);
       expect(byAction.body.data[0]).toMatchObject({

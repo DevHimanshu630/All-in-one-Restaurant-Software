@@ -4,6 +4,10 @@
 
 Not released yet. This is what the version contains as of 22 December 2026.
 
+### What the platform team can do
+
+- **Platform administrator area** at `/platform`: all restaurants with search, activate and suspend, usage counts, announcements to restaurants, editable automatic emails, platform settings with a maintenance mode, a team with three roles, an audit log that cannot be changed, and a health screen. Sign-in is by password and an emailed code. Plans, subscriptions and revenue are not in this version.
+
 ### What a restaurant can do
 
 - **Set up:** sign up, restaurant and GST details, outlets with their own hours and settings, staff with six roles and adjustable permissions, an activity log.

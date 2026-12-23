@@ -162,6 +162,16 @@ export const restaurantDetailSchema = restaurantRowSchema.extend({
     ordersLast30Days: z.number().int(),
     lastActiveOn: z.string().nullable(),
   }),
+  /** What the platform team did to this account, newest first. */
+  history: z.array(
+    z.object({
+      id: z.uuid(),
+      action: z.string(),
+      who: z.string(),
+      note: z.string().nullable(),
+      at: z.iso.datetime(),
+    }),
+  ),
 });
 export type RestaurantDetail = z.infer<typeof restaurantDetailSchema>;
 

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ApiException } from '../common/api-error.js';
 import {
   DUMMY_HASH,
@@ -10,7 +10,7 @@ import {
 import { LOCK_MS, MAX_FAILED_LOGINS } from '../auth/auth.types.js';
 import { ENV, type Env } from '../config/env.js';
 import { PlatformDbService } from '../database/platform-db.service.js';
-import { MailService } from '../mail/mail.service.js';
+import { type Email, MailService } from '../mail/mail.service.js';
 import { noticeEmail } from '../mail/templates.js';
 import { PlatformAuditService } from './platform-audit.service.js';
 import { PLATFORM_ROLE_PERMISSIONS } from './platform.permissions.js';
@@ -52,6 +52,30 @@ export class PlatformAuthService {
     private readonly mail: MailService,
     @Inject(ENV) private readonly env: Env,
   ) {}
+
+  private readonly logger = new Logger('PlatformAuth');
+
+  /**
+   * Sends an email that carries a one-time secret (a sign-in code or a
+   * password link). A server with no mail server cannot deliver it:
+   * - in production that is refused outright, because the only other place
+   *   for the secret would be a log;
+   * - on a developer's machine or a team server the secret is written to the
+   *   API's log instead, so the area can be used before email is set up.
+   */
+  deliver(email: Email, secret: string): void {
+    if (!this.env.SMTP_URL && this.env.NODE_ENV === 'production')
+      throw new ApiException(
+        503,
+        'MAIL_NOT_SET_UP',
+        'Email is not set up on this server, so the platform area cannot be used yet.',
+      );
+    this.mail.sendLater(email);
+    if (!this.env.SMTP_URL && this.env.NODE_ENV !== 'test')
+      this.logger.warn(
+        `No mail server is set. For ${email.to}: ${secret} (shown here only because this is not production)`,
+      );
+  }
 
   /** Step one. Unknown email and wrong password give the same answer. */
   async login(input: PlatformLoginInput): Promise<{ challengeId: string }> {
@@ -138,7 +162,7 @@ export class PlatformAuthService {
         .execute();
       return row;
     });
-    this.mail.sendLater(
+    this.deliver(
       noticeEmail(user.email, {
         subject: `${code} is your RMS Platform sign-in code`,
         heading: 'Your sign-in code',
@@ -150,6 +174,7 @@ export class PlatformAuthService {
         footnote:
           'If you did not try to sign in, someone knows your password. Change it and tell a platform owner.',
       }),
+      `sign-in code ${code}`,
     );
     return { challengeId: challenge.id };
   }

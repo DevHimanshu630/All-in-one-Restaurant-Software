@@ -1,16 +1,17 @@
-import { AppShell } from "@/components/layout/app-shell";
-import { PLATFORM_NAV } from "@/components/layout/nav-items";
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { PlatformShell } from "@/components/platform/platform-shell";
 
-// The SaaS owner's (super admin) area. Kept in its own route group so it can
-// get its own sign-in and access rules.
-export default function PlatformLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+// Never for search engines, wherever it is deployed.
+export const metadata: Metadata = { robots: { index: false, follow: false } };
+
+// The platform administrator ("super admin") area. It has its own sign-in,
+// its own cookie and its own menu; a restaurant account cannot enter it.
+export default function PlatformLayout({ children }: { children: React.ReactNode }) {
+  // The shell reads the address (to know which page is open), which Next wants inside Suspense.
   return (
-    <AppShell title="RMS Platform" navItems={PLATFORM_NAV}>
-      {children}
-    </AppShell>
+    <Suspense>
+      <PlatformShell>{children}</PlatformShell>
+    </Suspense>
   );
 }

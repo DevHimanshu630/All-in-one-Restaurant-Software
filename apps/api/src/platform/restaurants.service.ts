@@ -123,7 +123,16 @@ export class RestaurantsService {
       .executeTakeFirst();
     if (!tenant) throw notFound();
     const since = shiftDate(indiaDay(), -29);
-    const [owner, outlets, staff, usage] = await Promise.all([
+    const [history, owner, outlets, staff, usage] = await Promise.all([
+      db
+        .selectFrom('platform_audit_logs')
+        .select(['id', 'action', 'actor_name', 'note', 'created_at'])
+        .where('restaurant_id', '=', id)
+        // Someone looking is recorded, but is not part of the account's story.
+        .where('action', '!=', 'restaurant.viewed')
+        .orderBy('created_at', 'desc')
+        .limit(10)
+        .execute(),
       db
         .selectFrom('users')
         .select(['name', 'email', 'mobile'])
@@ -189,6 +198,13 @@ export class RestaurantsService {
         ordersLast30Days: usage.rows[0]?.orders ?? 0,
         lastActiveOn: usage.rows[0]?.last_active_on ?? null,
       },
+      history: history.map((row) => ({
+        id: row.id,
+        action: row.action,
+        who: row.actor_name,
+        note: row.note,
+        at: row.created_at.toISOString(),
+      })),
     };
   }
 
