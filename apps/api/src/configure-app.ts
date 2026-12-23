@@ -7,6 +7,8 @@ import type { NextFunction, Request, Response } from 'express';
 import { REDIS } from './cache/cache.constants.js';
 import { AuthService } from './auth/auth.service.js';
 import { sessionMiddleware } from './auth/session.middleware.js';
+import { PlatformAuthService } from './platform/platform-auth.service.js';
+import { platformSessionMiddleware } from './platform/platform-session.middleware.js';
 import { AllExceptionsFilter } from './common/all-exceptions.filter.js';
 import type { ApiErrorBody } from './common/api-error.js';
 import {
@@ -68,6 +70,17 @@ export function configureApp(app: INestApplication): void {
     auth = undefined;
   }
   if (auth) app.use(sessionMiddleware(auth));
+  // The platform administrator area has its own cookie and its own sessions.
+  try {
+    app.use(
+      platformSessionMiddleware(
+        app.get(PlatformAuthService, { strict: false }),
+        `/${API_PREFIX}/platform/`,
+      ),
+    );
+  } catch {
+    // An app put together without the platform area (some tests).
+  }
   // Browsers may call the API only from the web addresses listed in
   // CORS_ORIGINS. Other sites get no CORS headers, so their scripts are blocked.
   app.enableCors({

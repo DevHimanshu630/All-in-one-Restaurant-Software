@@ -151,3 +151,18 @@ export function purchaseOrderEmail(
     ],
   };
 }
+
+/** A plain message: a heading, some paragraphs and an optional button. */
+export function noticeEmail(
+  to: string,
+  message: {
+    subject: string;
+    heading: string;
+    paragraphs: string[];
+    button?: { label: string; url: string };
+    footnote?: string;
+  },
+): Email {
+  const { subject, ...layout } = message;
+  return { to, subject, ...render(layout) };
+}

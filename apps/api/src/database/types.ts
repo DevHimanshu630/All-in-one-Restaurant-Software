@@ -37,6 +37,8 @@ export interface TenantsTable {
   /** Steps of the setup wizard finished so far, 0 to 3. */
   onboarding_step: Generated<number>;
   onboarding_completed_at: NullableTimestamp;
+  suspended_at: NullableTimestamp;
+  suspension_reason: string | null;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -1313,7 +1315,143 @@ export interface PurchaseRequisitionLinesTable {
   note: string | null;
 }
 
+export type PlatformRole = 'owner' | 'support' | 'finance';
+export type PlatformUserStatus = 'invited' | 'active' | 'deactivated';
+
+export interface PlatformUsersTable {
+  id: Generated<string>;
+  name: string;
+  email: string;
+  password_hash: string | null;
+  role: PlatformRole;
+  status: Generated<PlatformUserStatus>;
+  failed_login_count: Generated<number>;
+  locked_until: NullableTimestamp;
+  last_login_at: NullableTimestamp;
+  invited_by: string | null;
+  deactivated_at: NullableTimestamp;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface PlatformSessionsTable {
+  id: Generated<string>;
+  user_id: string;
+  token_hash: string;
+  ip: string | null;
+  user_agent: string | null;
+  created_at: Timestamp;
+  last_seen_at: Timestamp;
+  expires_at: RequiredTimestamp;
+  revoked_at: NullableTimestamp;
+}
+
+export interface PlatformAuthTokensTable {
+  id: Generated<string>;
+  user_id: string;
+  purpose: 'set_password' | 'login_code';
+  token_hash: string;
+  attempts: Generated<number>;
+  created_at: Timestamp;
+  expires_at: RequiredTimestamp;
+  used_at: NullableTimestamp;
+}
+
+export interface PlatformAuditLogsTable {
+  id: Generated<string>;
+  actor_id: string | null;
+  actor_name: string;
+  action: string;
+  restaurant_id: string | null;
+  restaurant_name: string | null;
+  target: string | null;
+  old_values: ColumnType<unknown, string | null | undefined, never>;
+  new_values: ColumnType<unknown, string | null | undefined, never>;
+  note: string | null;
+  ip: string | null;
+  user_agent: string | null;
+  created_at: Timestamp;
+}
+
+export interface PlatformSettingsTable {
+  key: string;
+  value: Json;
+  updated_by: string | null;
+  updated_at: Timestamp;
+}
+
+export interface PlatformTemplatesTable {
+  key: string;
+  subject: string;
+  body: string;
+  updated_by: string | null;
+  updated_at: Timestamp;
+}
+
+export type AnnouncementLevel = 'info' | 'warning' | 'critical';
+export type AnnouncementAudience = 'all' | 'selected';
+
+export interface AnnouncementsTable {
+  id: Generated<string>;
+  title: string;
+  body: string;
+  level: Generated<AnnouncementLevel>;
+  audience: Generated<AnnouncementAudience>;
+  starts_at: RequiredTimestamp;
+  ends_at: RequiredTimestamp;
+  cancelled_at: NullableTimestamp;
+  created_by: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface AnnouncementTenantsTable {
+  announcement_id: string;
+  tenant_id: string;
+}
+
+export interface TenantUsageDailyTable {
+  tenant_id: string;
+  /** A calendar date in India time, `YYYY-MM-DD`. */
+  day: ColumnType<string, string, string>;
+  active_users: Generated<number>;
+  outlets: Generated<number>;
+  bills: Generated<number>;
+  orders: Generated<number>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface IntegrationEventsTable {
+  id: Generated<string>;
+  integration: string;
+  ok: boolean;
+  error: string | null;
+  duration_ms: number | null;
+  created_at: Timestamp;
+}
+
+export interface JobStatusTable {
+  name: string;
+  last_started_at: NullableTimestamp;
+  last_ok_at: NullableTimestamp;
+  last_failed_at: NullableTimestamp;
+  last_error: string | null;
+  updated_at: Timestamp;
+}
+
 export interface Database {
+  platform_users: PlatformUsersTable;
+  platform_sessions: PlatformSessionsTable;
+  platform_auth_tokens: PlatformAuthTokensTable;
+  platform_audit_logs: PlatformAuditLogsTable;
+  platform_settings: PlatformSettingsTable;
+  platform_templates: PlatformTemplatesTable;
+  announcements: AnnouncementsTable;
+  announcement_tenants: AnnouncementTenantsTable;
+  tenant_usage_daily: TenantUsageDailyTable;
+  integration_events: IntegrationEventsTable;
+  job_status: JobStatusTable;
   tenants: TenantsTable;
   users: UsersTable;
   sessions: SessionsTable;

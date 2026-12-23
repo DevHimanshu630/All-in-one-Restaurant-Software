@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { type Kysely, sql } from 'kysely';
 import { Public } from '../auth/auth.decorators.js';
+import { AllowedDuringMaintenance } from '../platform/platform.decorators.js';
 import { CacheService } from '../cache/cache.service.js';
 import { ENV, type Env } from '../config/env.js';
 import { APP_DB } from '../database/database.constants.js';
@@ -31,6 +32,7 @@ const HEALTHY_EXAMPLE: HealthResponse = {
 
 @ApiTags('Health')
 @Public()
+@AllowedDuringMaintenance()
 @Controller('health')
 export class HealthController {
   constructor(
@@ -39,11 +41,26 @@ export class HealthController {
     @Inject(ENV) private readonly env: Env,
   ) {}
 
-  @Get()
+  @Get('live')
+  @ApiOperation({
+    summary: 'Check that the API process is running',
+    description:
+      'Liveness: answers without touching the database or Redis. A restart is the remedy when this fails.',
+  })
+  @ApiResponse({
+    status: 200,
+    standardSchema: z.object({ status: z.literal('ok') }),
+    example: { status: 'ok' },
+  })
+  live(): { status: 'ok' } {
+    return { status: 'ok' };
+  }
+
+  @Get(['', 'ready'])
   @ApiOperation({
     summary: 'Check that the API, database and Redis are working',
     description:
-      'Needs no sign-in. Used by uptime monitors and load balancers.',
+      'Readiness, also at /health/ready: fails when the database or Redis cannot be reached. Needs no sign-in. Used by uptime monitors and load balancers.',
   })
   @ApiResponse({
     status: 200,

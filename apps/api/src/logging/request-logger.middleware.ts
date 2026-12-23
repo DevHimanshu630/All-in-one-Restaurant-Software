@@ -26,7 +26,7 @@ export function requestLoggerMiddleware(
       durationMs: Math.round(durationMs * 10) / 10,
     };
     // Health checks arrive every few seconds from monitors: keep them quiet.
-    if (path.endsWith('/health') && res.statusCode < 400) {
+    if (/\/health(\/live|\/ready)?$/.test(path) && res.statusCode < 400) {
       logger.debug(entry);
     } else if (res.statusCode >= 500) {
       logger.error(entry);

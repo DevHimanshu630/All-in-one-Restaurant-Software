@@ -5,4 +5,16 @@
  * The automated check in test/rls-guard.e2e-spec.ts fails for any other table
  * that is missing tenant isolation.
  */
-export const PLATFORM_WIDE_TABLES: readonly string[] = [];
+export const PLATFORM_WIDE_TABLES: readonly string[] = [
+  // The platform administrator area. The restaurant database account is
+  // refused on all of these except `announcements`, which it may only read.
+  'platform_users',
+  'platform_sessions',
+  'platform_auth_tokens',
+  'platform_audit_logs',
+  'platform_settings',
+  'platform_templates',
+  'announcements',
+  'integration_events',
+  'job_status',
+];

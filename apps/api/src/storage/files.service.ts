@@ -1,6 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { StorageDisk } from '@nestjs/storage';
 import { ENV, type Env } from '../config/env.js';
+import { MonitoringService } from '../platform/monitoring.service.js';
 
 export const FILES_DISK = Symbol('FILES_DISK');
 
@@ -17,9 +18,32 @@ export class FilesService {
   constructor(
     @Inject(FILES_DISK) readonly disk: StorageDisk,
     @Inject(ENV) private readonly env: Env,
+    @Optional() private readonly monitoring?: MonitoringService,
   ) {}
 
-  put(
+  async put(
+    key: string,
+    body: Buffer,
+    contentType: string,
+  ): Promise<{ key: string; size: number }> {
+    const started = Date.now();
+    try {
+      const stored = await this.store(key, body, contentType);
+      await this.monitoring?.integration('storage', true, {
+        durationMs: Date.now() - started,
+      });
+      return stored;
+    } catch (error) {
+      // Shown on the platform's integration health screen.
+      await this.monitoring?.integration('storage', false, {
+        error,
+        durationMs: Date.now() - started,
+      });
+      throw error;
+    }
+  }
+
+  private store(
     key: string,
     body: Buffer,
     contentType: string,
