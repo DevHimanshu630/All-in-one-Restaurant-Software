@@ -51,7 +51,9 @@ const nextConfig: NextConfig = {
     ];
     // Browsers that have seen the site once use HTTPS from then on.
     const https = process.env.NODE_ENV === "production" ? [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }] : [];
-    return [{ source: "/:path*", headers: [...always, ...https] }];
+    // Only the real site may appear in search engines; test copies never.
+    const hidden = process.env.NEXT_PUBLIC_APP_ENV === "production" ? [] : [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
+    return [{ source: "/:path*", headers: [...always, ...https, ...hidden] }];
   },
   cacheComponents: true,
   partialPrefetching: true,
