@@ -1,19 +1,24 @@
 "use client";
 
-import { Banknote, CircleCheck, CreditCard, Printer, Smartphone } from "lucide-react";
+import { Banknote, CircleCheck, CreditCard, Link2, Printer, Smartphone } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { useSession } from "@/components/session/session-provider";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormAlert } from "@/components/ui/form-alert";
 import { TextField } from "@/components/ui/text-field";
 import { ApiError } from "@/lib/api-client";
-import { readFormError } from "@/lib/auth";
-import { type Bill, cashSuggestions, METHOD_LABELS, type PaymentInput, type PaymentMethod, paymentText } from "@/lib/bills";
+import { can, readFormError } from "@/lib/auth";
+import { type Bill, cashSuggestions, METHOD_LABELS, methodWord, type PaymentInput, type PaymentMethod, paymentText } from "@/lib/bills";
 import { getCashRegister, openCashRegister } from "@/lib/cash-register";
 import { cn } from "@/lib/cn";
 import { formatInr, parseRupees, rupeesInput } from "@/lib/money";
+import { getOnlineAvailability, isOpenLink, listOnlinePayments, type OnlineAvailability } from "@/lib/online-payments";
+import { OnlinePanel, useOnlineLink } from "./online-payment";
 
-const ICONS = { cash: Banknote, upi: Smartphone, card: CreditCard } as const;
+const ICONS = { cash: Banknote, upi: Smartphone, card: CreditCard, online: Link2 } as const;
+/** A way to pay in this window: recorded by the cashier, or paid by the guest at a payment link. */
+type Way = PaymentMethod | "online";
 const ORDER: PaymentMethod[] = ["cash", "upi", "card"];
 
 /** Opens the cash register from inside the payment window, so a cashier is not sent away mid-bill. */
@@ -68,6 +73,7 @@ export function PaymentDialog({
   pay,
   onPrint,
   autoPrint,
+  online: onlineBill,
 }: {
   /** What the bill is called: its table, customer or order type. */
   title: string;
@@ -83,9 +89,11 @@ export function PaymentDialog({
   onPrint: (bill: Bill) => void;
   /** Print the receipt as soon as the bill is paid, without being asked. */
   autoPrint: boolean;
+  /** For "Online (payment link)": the bill to pay, and a way to load it again after the link changed it. Left out, online is not offered. */
+  online?: { billId: string; refresh: () => Promise<Bill> };
 }) {
   const offered = ORDER.filter((m) => methods.includes(m));
-  const [method, setMethod] = useState<PaymentMethod>(offered[0] ?? "cash");
+  const [method, setMethod] = useState<Way>(offered[0] ?? "cash");
   const [bill, setBill] = useState<Bill>();
   const due = bill ? bill.amounts.duePaise : startDue;
   const paid = bill ? bill.amounts.paidPaise : startPaid;
@@ -98,6 +106,56 @@ export function PaymentDialog({
   const [registerOpen, setRegisterOpen] = useState<boolean>();
   /** Kept for a retry after a lost reply; replaced after every answer from the server. */
   const key = useRef<string | undefined>(undefined);
+  const { session } = useSession();
+  const [availability, setAvailability] = useState<OnlineAvailability>();
+  const [paidProblem, setPaidProblem] = useState<string>();
+  const billId = onlineBill?.billId;
+  const refresh = useRef(onlineBill?.refresh);
+  useEffect(() => {
+    refresh.current = onlineBill?.refresh;
+  });
+
+  /** The guest has paid at the link: load the bill as it now stands and show it like any other full payment. */
+  async function showPaid() {
+    if (!refresh.current) return;
+    setPaidProblem(undefined);
+    try {
+      const result = await refresh.current();
+      setBill(result);
+      if (result.status === "paid" && autoPrint) onPrint(result);
+    } catch {
+      setPaidProblem("The payment is recorded, but the bill could not be loaded. Check your connection.");
+    }
+  }
+  /** Making a link issues a bill that was still open: show its number. */
+  function showIssued() {
+    refresh.current?.()
+      .then(setBill)
+      .catch(() => undefined);
+  }
+  const online = useOnlineLink({ billId, onStarted: showIssued, onPaid: () => void showPaid() });
+  const adopt = useRef(online.adopt);
+  useEffect(() => {
+    adopt.current = online.adopt;
+  });
+
+  useEffect(() => {
+    if (!billId) return;
+    const controller = new AbortController();
+    getOnlineAvailability(controller.signal)
+      .then(setAvailability)
+      .catch(() => undefined);
+    // A link made earlier may still be open: show it, so the bill is not also paid another way.
+    listOnlinePayments(billId, controller.signal)
+      .then((all) => {
+        const open = all.find((payment) => isOpenLink(payment, Date.now()));
+        if (!open) return;
+        adopt.current(open);
+        setMethod("online");
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [billId]);
 
   useEffect(() => {
     if (!methods.includes("cash")) return;
@@ -115,15 +173,25 @@ export function PaymentDialog({
   const applied = value === undefined ? undefined : Math.min(value, due);
   const done = bill?.status === "paid";
 
-  function choose(next: PaymentMethod) {
+  function choose(next: Way) {
     setMethod(next);
     setAmount("");
     setFields({});
     setFormError(undefined);
+    // Choosing "Online" makes the link at once; the one already open comes back if there is one.
+    if (next === "online" && !online.link) void online.start();
+  }
+
+  /** Leaves an online payment for cash, UPI or card. An open link is closed first, so the bill cannot be paid twice. */
+  async function another() {
+    if (online.link?.status === "pending" && !(await online.cancel())) return;
+    online.clear();
+    choose(offered[0] ?? "cash");
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (method === "online") return;
     const problems: typeof fields = {};
     if (value === undefined || value < 1) problems.amount = method === "cash" ? "Enter the cash received." : "Enter the amount.";
     else if (method !== "cash" && value > due) problems.amount = `Enter ${formatInr(due)} or less.`;
@@ -206,6 +274,12 @@ export function PaymentDialog({
 
   const Icon = ICONS[method];
   const needsRegister = method === "cash" && registerOpen === false;
+  // Online is offered when it is set up. When it is not, managers and owners see it greyed out with the reason; a cashier cannot fix it and is not shown it.
+  const onlineOffered = billId !== undefined && availability !== undefined && (availability.available || can(session, "billing.manage"));
+  const ways: Way[] = onlineOffered ? [...offered, "online"] : offered;
+  const onlineOff = availability !== undefined && !availability.available;
+  // While a link is open the other ways are put away: closing the link comes first.
+  const linkOpen = method === "online" && (online.link !== undefined || online.starting);
   return (
     <Dialog open onClose={onClose} title="Take payment" description={bill?.invoiceNumber ? `${title} · Bill no. ${bill.invoiceNumber}` : title}>
       <form onSubmit={submit} noValidate className="space-y-4">
@@ -224,28 +298,40 @@ export function PaymentDialog({
         </div>
         {formError && <FormAlert message={formError} />}
 
-        {offered.length > 1 && (
-          <div role="radiogroup" aria-label="Payment method" className="grid gap-1 rounded-control bg-canvas p-1" style={{ gridTemplateColumns: `repeat(${offered.length}, minmax(0, 1fr))` }}>
-            {offered.map((option) => {
+        {ways.length > 1 && !linkOpen && (
+          <div role="radiogroup" aria-label="Payment method" className="grid gap-1 rounded-control bg-canvas p-1" style={{ gridTemplateColumns: `repeat(${ways.length}, minmax(0, 1fr))` }}>
+            {ways.map((option) => {
               const OptionIcon = ICONS[option];
+              const off = option === "online" && onlineOff;
               return (
                 <button
                   key={option}
                   type="button"
                   role="radio"
                   aria-checked={method === option}
+                  aria-label={option === "online" ? "Online (payment link)" : undefined}
+                  aria-describedby={off ? "online-off" : undefined}
+                  disabled={off}
                   onClick={() => choose(option)}
-                  className={cn("flex h-11 items-center justify-center gap-2 rounded-[0.4rem] text-sm font-medium focus-visible:outline-2 focus-visible:outline-brand", method === option ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink")}
+                  className={cn("flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-[0.4rem] px-1 text-sm font-medium focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50", method === option ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink disabled:hover:text-muted")}
                 >
-                  <OptionIcon aria-hidden className="size-4" />
-                  {METHOD_LABELS[option]}
+                  <OptionIcon aria-hidden className="size-4 shrink-0" />
+                  <span className="truncate">{METHOD_LABELS[option]}</span>
                 </button>
               );
             })}
           </div>
         )}
+        {onlineOffered && onlineOff && !linkOpen && (
+          <p id="online-off" className="-mt-2 text-xs text-muted">
+            Online (payment link) cannot be used yet: {availability?.reason ?? "online payment is not set up."}
+          </p>
+        )}
+        {onlineOffered && !onlineOff && !linkOpen && method !== "online" && <p className="-mt-2 text-xs text-muted">Online makes a payment link the guest pays at on their own phone.</p>}
 
-        {needsRegister ? (
+        {method === "online" ? (
+          <OnlinePanel online={online} title={title} onOther={offered.length > 0 ? () => void another() : undefined} paidProblem={paidProblem} onShowPaid={() => void showPaid()} />
+        ) : needsRegister ? (
           <OpenRegister outletId={outletId} onOpened={() => setRegisterOpen(true)} />
         ) : (
           <>
@@ -311,7 +397,7 @@ export function PaymentDialog({
 
             <Button type="submit" size="lg" className="w-full" loading={busy}>
               <Icon aria-hidden className="size-4" />
-              {applied !== undefined && applied > 0 ? `Record ${formatInr(applied)} by ${METHOD_LABELS[method].toLowerCase() === "upi" ? "UPI" : METHOD_LABELS[method].toLowerCase()}` : "Record payment"}
+              {applied !== undefined && applied > 0 ? `Record ${formatInr(applied)} by ${methodWord(method)}` : "Record payment"}
             </Button>
           </>
         )}

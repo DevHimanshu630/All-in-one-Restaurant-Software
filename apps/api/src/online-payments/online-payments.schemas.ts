@@ -27,9 +27,7 @@ export const pretendInput = z.object({
   outcome: z.enum(['succeeded', 'failed'], { error: 'Unknown outcome.' }),
 });
 
-export const tokenParam = z
-  .string()
-  .regex(/^[A-Za-z0-9_-]{20,64}$/, {
-    error: 'This payment link is not valid.',
-  });
+export const tokenParam = z.string().regex(/^[A-Za-z0-9_-]{20,64}$/, {
+  error: 'This payment link is not valid.',
+});
 export const idParam = z.uuid({ error: 'Invalid id.' });

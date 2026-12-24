@@ -459,6 +459,12 @@ export interface IntegrationHealth {
   callsLast24Hours: number;
   recentFailures: { at: string; error: string }[];
 }
+/** Failed calls to outside services across all restaurants: open alerts and the latest failures. */
+export interface IntegrationFailures {
+  alerts: { restaurant: { id: string; name: string }; provider: string; failures: number; lastError: string | null; openedAt: string }[];
+  failures: { id: string; restaurant: { id: string; name: string }; provider: string; direction: "in" | "out"; kind: string; status: string; error: string | null; attempts: number; at: string }[];
+}
+export const getIntegrationFailures = (signal?: AbortSignal) => api<IntegrationFailures>(`${P}/integration-failures`, { signal });
 export const getSystemHealth = (signal?: AbortSignal) => api<SystemHealth>(`${P}/health`, { signal });
 export const getIntegrations = (signal?: AbortSignal) =>
   api<{ data: IntegrationHealth[] }>(`${P}/integrations`, { signal }).then((r) => r.data);

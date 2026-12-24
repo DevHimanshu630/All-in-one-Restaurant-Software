@@ -468,7 +468,7 @@ export class DeliveryService implements OnModuleInit {
       ]
         .filter(Boolean)
         .join(' · ')
-        .slice(0, 500) || undefined;
+        .slice(0, 200) || undefined;
     const base = {
       orderType: 'delivery' as const,
       customerName: incoming.customerName ?? `${platform.name} customer`,

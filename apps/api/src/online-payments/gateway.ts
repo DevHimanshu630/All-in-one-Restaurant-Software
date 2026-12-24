@@ -136,6 +136,8 @@ export class PretendGateway implements CustomerGateway {
   refundsEnd: GatewayOutcome = 'pending';
   /** How many refunds were really made. Tests count them. */
   refundsMade = 0;
+  /** Tests switch this off to hold a refund at "on its way" until the bank's message comes. */
+  finishRefundsWhenAsked = true;
   ordersMade = 0;
 
   private reach(): void {
@@ -258,6 +260,10 @@ export class PretendGateway implements CustomerGateway {
     this.reach();
     const refund = this.refunds.get(refundId);
     if (!refund) return Promise.reject(new Error('No such refund.'));
+    // The pretend bank finishes a refund by the time it is asked about, so
+    // the whole flow can be tried by hand: asked for, on its way, done.
+    if (refund.outcome === 'pending' && this.finishRefundsWhenAsked)
+      refund.outcome = 'succeeded';
     return Promise.resolve(refund);
   }
 

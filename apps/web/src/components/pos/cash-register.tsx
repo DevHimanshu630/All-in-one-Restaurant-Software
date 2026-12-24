@@ -350,12 +350,13 @@ function Register({ outletId, outletName, canSeeHistory }: { outletId: string; o
           <section aria-label="Taken this session" className="rounded-card border border-line bg-surface p-5 sm:p-6">
             <h2 className="text-base font-semibold text-ink">Taken this session</h2>
             <p className="mt-0.5 text-sm text-muted">
-              {session.totals.payments} {session.totals.payments === 1 ? "payment" : "payments"}. Card and UPI do not go into the drawer.
+              {session.totals.payments} {session.totals.payments === 1 ? "payment" : "payments"}. Card, UPI and online payments do not go into the drawer.
             </p>
-            <dl className="mt-4 grid grid-cols-3 gap-3">
+            <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
               <Tile label="Cash" value={session.totals.cash} />
               <Tile label="UPI" value={session.totals.upi} />
               <Tile label="Card" value={session.totals.card} />
+              <Tile label="Online" value={session.totals.online ?? 0} />
             </dl>
           </section>
 

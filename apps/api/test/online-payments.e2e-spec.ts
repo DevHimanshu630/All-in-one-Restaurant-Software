@@ -162,6 +162,8 @@ describe('Customers paying online (e2e)', () => {
     await initApp(app);
     platform = app.get(PlatformDbService);
     gateway = app.get(CUSTOMER_GATEWAY);
+    // Refunds stay on their way until a test says what the bank did.
+    gateway.finishRefundsWhenAsked = false;
     service = app.get(OnlinePaymentsService);
     spice = await signup('Spice');
     tandoor = await signup('Tandoor');

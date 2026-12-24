@@ -84,7 +84,7 @@ export interface Bill {
   payments: Payment[];
   refunds: Refund[];
   /** What can still be refunded, by the way it was paid. */
-  refundable: Record<PaymentMethod, number>;
+  refundable: Record<ReceivedMethod, number>;
   printCount: number;
   events: BillEvent[];
   cancelReason: string | null;
@@ -94,10 +94,13 @@ export interface Bill {
   createdByName: string;
 }
 
+/** What a cashier records at the counter. */
 export type PaymentMethod = "cash" | "card" | "upi";
+/** How money on a bill was received: at the counter, or by the customer paying online through a payment link. Nobody records "online" by hand. */
+export type ReceivedMethod = PaymentMethod | "online";
 export interface Payment {
   id: string;
-  method: PaymentMethod;
+  method: ReceivedMethod;
   amountPaise: number;
   tenderedPaise: number | null;
   changePaise: number;
@@ -121,7 +124,7 @@ export interface Seller {
 }
 export interface Refund {
   id: string;
-  method: PaymentMethod;
+  method: ReceivedMethod;
   amountPaise: number;
   reason: string;
   items: { name: string; quantity: number }[];
@@ -147,7 +150,7 @@ export interface BillHistoryRow extends BillSummary {
   refundedPaise: number;
   at: string;
   cashierName: string;
-  methods: PaymentMethod[];
+  methods: ReceivedMethod[];
   cancelReason: string | null;
 }
 export type HistoryStatus = "draft" | "unpaid" | "part_paid" | "paid" | "refunded" | "cancelled";
@@ -155,7 +158,7 @@ export interface HistoryFilters {
   from?: string;
   to?: string;
   status?: HistoryStatus;
-  method?: PaymentMethod;
+  method?: ReceivedMethod;
   cashierId?: string;
   q?: string;
   page: number;
@@ -270,7 +273,11 @@ const EVENT_WORDS: Record<BillEvent["type"], string> = { created: "Bill started"
 /** "Payment received", "Bill issued"...: what a timeline entry is called. */
 export const eventTitle = (event: Pick<BillEvent, "type">) => EVENT_WORDS[event.type];
 
-export const METHOD_LABELS: Record<PaymentMethod, string> = { cash: "Cash", upi: "UPI", card: "Card" };
+export const METHOD_LABELS: Record<ReceivedMethod, string> = { cash: "Cash", upi: "UPI", card: "Card", online: "Online" };
+/** Every way money can have been received, in the order it is listed. */
+export const RECEIVED_METHODS: ReceivedMethod[] = ["cash", "upi", "card", "online"];
+/** "cash", "UPI", "card", "online": a method inside a sentence. */
+export const methodWord = (method: ReceivedMethod) => (method === "upi" ? "UPI" : METHOD_LABELS[method].toLowerCase());
 
 /** "Cash", "UPI · 434512345678", "Card · A1B2C3 · ending 4242". */
 export function paymentText(payment: Pick<Payment, "method" | "reference" | "cardLast4">): string {

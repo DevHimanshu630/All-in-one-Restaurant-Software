@@ -51,6 +51,8 @@ export interface KitchenTicket {
     id: string;
     number: number;
     orderType: Channel;
+    /** The delivery app the order came from, by name; null otherwise. */
+    source: string | null;
     tableName: string | null;
     priority: "normal" | "urgent";
     waiterId: string | null;

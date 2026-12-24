@@ -21,7 +21,8 @@ export interface CashSession {
   cashOutPaise: number;
   /** Opening + cash sales - cash refunds + cash in - cash out. */
   expectedPaise: number;
-  totals: { cash: number; card: number; upi: number; payments: number };
+  /** Taken this session by each way of paying. Online is money customers paid through a payment link. */
+  totals: { cash: number; card: number; upi: number; online: number; payments: number };
   movements: CashMovement[];
   countedPaise: number | null;
   /** Counted minus expected: negative is short, positive is over. */

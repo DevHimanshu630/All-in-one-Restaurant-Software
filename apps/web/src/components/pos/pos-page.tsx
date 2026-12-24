@@ -59,7 +59,7 @@ type Asking =
   | { kind: "service" }
   | { kind: "customer" }
   | { kind: "print" }
-  | { kind: "pay"; title: string; duePaise: number; paidPaise: number }
+  | { kind: "pay"; title: string; duePaise: number; paidPaise: number; billId?: string }
   | { kind: "cancel" };
 
 const billKey = (outletId: string) => `rms.pos.bill.${outletId}`;
@@ -284,6 +284,17 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
         const paid = await payBill(now.id, input);
         resolve(paid);
         return paid;
+      }, true).then((error) => error && reject(error as Error));
+    });
+
+  /** Loads the bill again after a payment link changed it: issued when the link was made, paid when the guest paid. */
+  const reloadBill = () =>
+    new Promise<Bill>((resolve, reject) => {
+      void run(async (now) => {
+        if (!now) throw new Error("no bill");
+        const fresh = await getBill(now.id);
+        resolve(fresh);
+        return fresh;
       }, true).then((error) => error && reject(error as Error));
     });
 
@@ -512,7 +523,7 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
             if (!bill) return;
             // Nothing to collect: the bill is issued and closed in one step.
             if (bill.amounts.duePaise === 0) void run((now) => (now ? finaliseBill(now.id) : Promise.resolve(now)));
-            else setAsking({ kind: "pay", title: billTitle(bill), duePaise: bill.amounts.duePaise, paidPaise: bill.amounts.paidPaise });
+            else setAsking({ kind: "pay", title: billTitle(bill), duePaise: bill.amounts.duePaise, paidPaise: bill.amounts.paidPaise, billId: bill.id });
           }}
           onPrint={() => {
             if (!bill) return;
@@ -621,6 +632,7 @@ function Pos({ outletId, outletName }: { outletId: string; outletName: string })
           methods={setup.paymentMethods}
           outletId={outletId}
           pay={pay}
+          online={asking.billId ? { billId: asking.billId, refresh: reloadBill } : undefined}
           onPrint={(paid) => void printBill(paid)}
           autoPrint={setup.printAfterPayment}
           onClose={() => setAsking(undefined)}
