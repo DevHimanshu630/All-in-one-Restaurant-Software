@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { type Selectable, sql, type Transaction } from 'kysely';
 import type { AuthContext } from '../auth/auth.types.js';
 import { calculateBill } from '../billing/bill-calc.js';
@@ -38,6 +38,7 @@ import type {
   UpdateItemInput,
   UpdateOrderInput,
 } from './orders.schemas.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 type Trx = Transaction<Database>;
 type OrderRow = Selectable<OrdersTable>;
@@ -98,6 +99,7 @@ export class OrdersService {
     private readonly bills: BillsService,
     private readonly tickets: TicketsService,
     private readonly realtime: RealtimeService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   async create(
@@ -1358,6 +1360,21 @@ export class OrdersService {
       })
       .where('id', '=', order.id)
       .execute();
+    // Takeaway and delivery customers are told when the kitchen has the
+    // order and when it is ready. Queued for the background; the sender
+    // checks the order again, so a change that is rolled back sends nothing.
+    if (status === 'confirmed' && order.status === 'open')
+      void this.notifications?.orderChanged(
+        actor.tenantId,
+        order.id,
+        'order_confirmation',
+      );
+    if (status === 'ready')
+      void this.notifications?.orderChanged(
+        actor.tenantId,
+        order.id,
+        'order_ready',
+      );
     await this.event(trx, actor, order.id, 'status_changed', {
       from: order.status,
       to: status,

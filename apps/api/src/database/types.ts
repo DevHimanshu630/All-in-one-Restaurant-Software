@@ -508,6 +508,7 @@ export interface CustomersTable {
   name: string;
   phone: string;
   address: string | null;
+  email: Generated<string | null>;
   created_by: string | null;
   created_at: Timestamp;
   updated_at: Timestamp;
@@ -1627,6 +1628,8 @@ export interface IntegrationMessagesTable {
   payload: Json;
   subject_type: string | null;
   subject_id: string | null;
+  external_id: Generated<string | null>;
+  delivery: Generated<string | null>;
   created_at: Timestamp;
   updated_at: Timestamp;
   finished_at: NullableTimestamp;
@@ -1642,7 +1645,18 @@ export interface IntegrationAlertsTable {
   closed_at: NullableTimestamp;
 }
 
+export interface NotificationSettingsTable {
+  tenant_id: string;
+  sender_name: string | null;
+  reply_to: string | null;
+  rules: Json;
+  updated_by: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
 export interface Database {
+  notification_settings: NotificationSettingsTable;
   integration_credentials: IntegrationCredentialsTable;
   integration_messages: IntegrationMessagesTable;
   integration_alerts: IntegrationAlertsTable;

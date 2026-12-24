@@ -60,8 +60,24 @@ export interface OutgoingMessage {
   attempt: number;
 }
 
-/** Sends one kind of message. Returns a line for the log, or throws. */
-export type Sender = (message: OutgoingMessage) => Promise<string | void>;
+/** What a sender reports back when a message went out. */
+export interface Sent {
+  /** A line for the log. */
+  summary?: string;
+  /** The id the other side gave the message, to match its later reports to. */
+  externalId?: string;
+  /** The first delivery state, for services that report on delivery. */
+  delivery?: string;
+}
+
+/**
+ * Sends one kind of message. Returns a line for the log (or more, as `Sent`),
+ * or throws. It must not write to the message's own row: the queue holds
+ * that row locked while the sender runs, and stores what is returned.
+ */
+export type Sender = (
+  message: OutgoingMessage,
+) => Promise<string | Sent | void>;
 
 export interface MessageView {
   id: string;
@@ -291,8 +307,8 @@ export class IntegrationMessagesService
           let outcome: {
             status: IntegrationMessageStatus;
             error: string | null;
-            summary?: string;
             next: Date | null;
+            sent?: Sent;
           };
           try {
             if (!sender)
@@ -311,8 +327,8 @@ export class IntegrationMessagesService
             outcome = {
               status: 'succeeded',
               error: null,
-              summary: line || undefined,
               next: null,
+              sent: typeof line === 'string' ? { summary: line } : (line ?? {}),
             };
           } catch (error) {
             if (error instanceof Blocked)
@@ -345,8 +361,14 @@ export class IntegrationMessagesService
               attempts: attempt,
               next_attempt_at: outcome.next,
               finished_at: outcome.next ? null : now,
-              ...(outcome.summary
-                ? { summary: outcome.summary.slice(0, 300) }
+              ...(outcome.sent?.summary
+                ? { summary: outcome.sent.summary.slice(0, 300) }
+                : {}),
+              ...(outcome.sent?.externalId
+                ? { external_id: outcome.sent.externalId }
+                : {}),
+              ...(outcome.sent?.delivery
+                ? { delivery: outcome.sent.delivery }
                 : {}),
             })
             .where('id', '=', row.id)

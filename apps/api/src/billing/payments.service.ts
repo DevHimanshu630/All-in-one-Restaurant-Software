@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import type { AuthContext } from '../auth/auth.types.js';
 import { ApiException } from '../common/api-error.js';
 import { TenantDbService } from '../database/tenant-db.service.js';
@@ -6,6 +6,7 @@ import { OutletSettingsService } from '../outlets/outlet-settings.service.js';
 import type { Bill, PaymentInput } from './bills.schemas.js';
 import { BillsService } from './bills.service.js';
 import { CashRegisterService } from './cash-register.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 const fieldError = (field: string, message: string) =>
   new ApiException(400, 'VALIDATION_FAILED', 'Request validation failed', [
@@ -23,6 +24,8 @@ export class PaymentsService {
     private readonly outletSettings: OutletSettingsService,
     private readonly bills: BillsService,
     private readonly cashRegister: CashRegisterService,
+    // Absent in tests that put the app together without customer messages.
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   /**
@@ -59,7 +62,7 @@ export class PaymentsService {
     };
 
     try {
-      return await this.bills.issuing(() =>
+      const paid = await this.bills.issuing(() =>
         this.tenantDb.run(async (trx) => {
           let bill = await this.bills.lock(trx, billId);
           const seen = await trx
@@ -178,6 +181,10 @@ export class PaymentsService {
           return this.bills.toBill(trx, fresh);
         }),
       );
+      // The receipt goes out in the background. It can never fail the payment.
+      if (paid.status === 'paid')
+        void this.notifications?.billPaid(actor.tenantId, billId);
+      return paid;
     } catch (error) {
       const pg = pgError(error);
       if (pg.code === '23505' && pg.constraint === 'payments_idempotency_key') {

@@ -9,6 +9,8 @@ export const customerSchema = z.object({
   name: z.string(),
   phone: z.string(),
   address: z.string().nullable(),
+  /** For receipts by email. Empty when the customer has not given one. */
+  email: z.string().nullable(),
 });
 export type Customer = z.infer<typeof customerSchema>;
 
@@ -27,6 +29,17 @@ export const createCustomerSchema = z.object({
     (value) =>
       typeof value === 'string' && value.trim() === '' ? null : value,
     z.string().trim().max(300).nullable().optional(),
+  ),
+  email: z.preprocess(
+    (value) =>
+      typeof value === 'string' && value.trim() === '' ? null : value,
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .pipe(z.email({ error: 'Enter a valid email address.' }).max(254))
+      .nullable()
+      .optional(),
   ),
 });
 export type CreateCustomerInput = z.infer<typeof createCustomerSchema>;
@@ -50,7 +63,7 @@ export class CustomersService {
     return this.tenantDb.run((trx) =>
       trx
         .selectFrom('customers')
-        .select(['id', 'name', 'phone', 'address'])
+        .select(['id', 'name', 'phone', 'address', 'email'])
         .where((eb) =>
           eb.or([eb('phone', 'like', like), eb('name', 'ilike', like)]),
         )
@@ -73,6 +86,7 @@ export class CustomersService {
           name: input.name,
           phone: input.phone,
           address: input.address ?? null,
+          email: input.email ?? null,
           created_by: actor.userId,
         })
         .onConflict((oc) =>
@@ -82,9 +96,14 @@ export class CustomersService {
               eb.ref('excluded.address'),
               eb.ref('customers.address'),
             ),
+            // An email given now replaces the old one; none given keeps it.
+            email: eb.fn.coalesce(
+              eb.ref('excluded.email'),
+              eb.ref('customers.email'),
+            ),
           })),
         )
-        .returning(['id', 'name', 'phone', 'address'])
+        .returning(['id', 'name', 'phone', 'address', 'email'])
         .executeTakeFirst();
       if (!row)
         throw new ApiException(500, 'INTERNAL', 'Could not save the customer.');

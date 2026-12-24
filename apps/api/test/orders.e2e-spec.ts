@@ -1076,6 +1076,7 @@ describe('Orders (e2e)', () => {
         name: 'Meera Shah',
         phone: '9820011111',
         address: '5 Sea View, Juhu',
+        email: null,
       });
       // The same number is the same customer.
       const again = await send('post', '/customers', cashier, {

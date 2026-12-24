@@ -72,6 +72,11 @@ const envSchema = z.object({
       error:
         'CREDENTIALS_KEY must be 32 bytes as base64 (openssl rand -base64 32).',
     }),
+  // How SMS and WhatsApp messages leave the server.
+  //   test: nothing is sent; messages are kept in memory, to try the flow.
+  //   none: not connected; messages of these kinds are recorded as not sent.
+  // Left empty it is "none" in production and "test" everywhere else.
+  MESSAGING_PROVIDER: z.enum(['none', 'test']).optional(),
   // How restaurants pay for their subscription.
   //   test: a built-in stand-in for a gateway, for development and for the
   //         team's server. It takes no real money.

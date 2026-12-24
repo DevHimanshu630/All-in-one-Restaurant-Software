@@ -243,6 +243,16 @@ describe('Subscriptions (e2e)', () => {
       gstin: '27AAPFU0939F1ZV',
     });
     expect(saved.status).toBe(200);
+    // The trial this test expects, whatever is set on this machine. Put back at the end.
+    const trial = await team(asha).put('/settings/subscription', {
+      trialDays: 14,
+      graceDays: 7,
+      trialPlanCode: 'pro',
+      gstRateBps: 1800,
+      sac: '997331',
+      pricesIncludeGst: false,
+    });
+    expect(trial.status).toBe(200);
     spice = await restaurant('Spice');
     tandoor = await restaurant('Tandoor');
     udupi = await restaurant('Udupi');

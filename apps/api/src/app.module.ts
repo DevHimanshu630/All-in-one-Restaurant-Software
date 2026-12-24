@@ -17,6 +17,7 @@ import { KitchenModule } from './kitchen/kitchen.module.js';
 
 import { MailModule } from './mail/mail.module.js';
 import { MenuModule } from './menu/menu.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { OutletsModule } from './outlets/outlets.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
@@ -60,6 +61,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     PlatformModule,
     SubscriptionsModule,
     IntegrationsModule,
+    NotificationsModule,
   ],
 })
 export class AppModule {}
