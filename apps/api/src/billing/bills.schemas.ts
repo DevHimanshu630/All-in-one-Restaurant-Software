@@ -131,6 +131,9 @@ const paise = (what: string) =>
  * change is worked out. Card or UPI: send the amount, which cannot be more
  * than what is still due.
  */
+/** How money on a bill was paid, including money that came through the payment gateway. */
+const anyMethod = z.enum(['cash', 'card', 'upi', 'online']);
+
 export const paymentSchema = z
   .object({
     /** Made by the till for each attempt. The same key never makes a second payment. */
@@ -205,7 +208,7 @@ export type PaymentInput = z.infer<typeof paymentSchema>;
 
 export const paymentOutSchema = z.object({
   id: z.uuid(),
-  method: paymentMethod,
+  method: anyMethod,
   amountPaise: z.number().int(),
   tenderedPaise: z.number().int().nullable(),
   changePaise: z.number().int(),
@@ -247,7 +250,7 @@ export type RefundInput = z.infer<typeof refundSchema>;
 
 export const refundOutSchema = z.object({
   id: z.uuid(),
-  method: paymentMethod,
+  method: anyMethod,
   amountPaise: z.number().int(),
   reason: z.string(),
   items: z.array(z.object({ name: z.string(), quantity: z.number().int() })),
@@ -398,6 +401,7 @@ export const billSchema = z.object({
     cash: z.number().int(),
     card: z.number().int(),
     upi: z.number().int(),
+    online: z.number().int(),
   }),
   /** How many times the bill was printed. Any print after the first is a duplicate. */
   printCount: z.number().int(),
@@ -479,7 +483,7 @@ export const billHistoryQuery = paginationQuery(['date'], {
     from: day.optional(),
     to: day.optional(),
     status: z.enum(HISTORY_STATUSES, { error: 'Unknown status.' }).optional(),
-    method: paymentMethod.optional(),
+    method: anyMethod.optional(),
     /** The person who issued the bill, or made it if it is not issued. */
     cashierId: z.uuid({ error: 'Invalid person.' }).optional(),
     /** Part of a bill number, a table or a customer name. */
@@ -498,7 +502,7 @@ export const billHistoryRowSchema = billSummarySchema.extend({
   at: z.iso.datetime(),
   cashierName: z.string(),
   /** The ways it was paid, in the order they were first used. */
-  methods: z.array(paymentMethod),
+  methods: z.array(anyMethod),
   cancelReason: z.string().nullable(),
 });
 export type BillHistoryRow = z.infer<typeof billHistoryRowSchema>;

@@ -258,7 +258,12 @@ describe('Billing: refunds, cancellation and history (e2e)', () => {
         { method: 'upi', amountPaise: 5000, reference: 'UPI1000001' },
         { method: 'cash', tenderedPaise: 6000 },
       ]); // 105.00: 50 by UPI, 55 by cash
-      expect(bill.refundable).toEqual({ cash: 5500, card: 0, upi: 5000 });
+      expect(bill.refundable).toEqual({
+        cash: 5500,
+        card: 0,
+        upi: 5000,
+        online: 0,
+      });
       const res = await refund(bill.id, { method: 'cash', amountPaise: 2000 });
       expect(res.status).toBe(200);
       expect(res.body.status).toBe('paid');
@@ -280,7 +285,12 @@ describe('Billing: refunds, cancellation and history (e2e)', () => {
           createdByName: 'Staff manager',
         },
       ]);
-      expect(res.body.refundable).toEqual({ cash: 3500, card: 0, upi: 5000 });
+      expect(res.body.refundable).toEqual({
+        cash: 3500,
+        card: 0,
+        upi: 5000,
+        online: 0,
+      });
       expect(res.body.lines[0].quantity).toBe(5);
       const [entry] = await auditOf(owner.tenantId, 'bill.refunded');
       expect(entry).toMatchObject({
@@ -327,7 +337,12 @@ describe('Billing: refunds, cancellation and history (e2e)', () => {
       );
       const rest = await refund(bill.id, { method: 'upi', amountPaise: 5000 });
       expect(rest.body.amounts.refundedPaise).toBe(10500);
-      expect(rest.body.refundable).toEqual({ cash: 0, card: 0, upi: 0 });
+      expect(rest.body.refundable).toEqual({
+        cash: 0,
+        card: 0,
+        upi: 0,
+        online: 0,
+      });
       const none = await refund(bill.id, { method: 'upi', amountPaise: 1 });
       expect(none.status).toBe(409);
       expect(none.body.error.code).toBe('NOTHING_TO_REFUND');

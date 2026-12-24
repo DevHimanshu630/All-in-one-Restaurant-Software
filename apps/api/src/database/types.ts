@@ -403,7 +403,7 @@ export interface InvoiceSequencesTable {
   last_seq: Generated<number>;
 }
 
-export type PaymentMethod = 'cash' | 'card' | 'upi';
+export type PaymentMethod = 'cash' | 'card' | 'upi' | 'online';
 
 export interface CashSessionsTable {
   id: Generated<string>;
@@ -449,6 +449,66 @@ export interface PaymentsTable {
   created_at: Generated<Date>;
 }
 
+export type OnlinePaymentStatus =
+  | 'pending'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled'
+  | 'expired';
+export interface OnlinePaymentsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  bill_id: string;
+  amount_paise: number;
+  status: Generated<OnlinePaymentStatus>;
+  gateway: string;
+  gateway_order_id: string;
+  gateway_payment_id: string | null;
+  method: string | null;
+  failure_reason: string | null;
+  idempotency_key: string;
+  token: string;
+  needs_review: Generated<boolean>;
+  review_note: string | null;
+  expires_at: Timestamp;
+  last_checked_at: NullableTimestamp;
+  payment_id: string | null;
+  created_by: string;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  finished_at: NullableTimestamp;
+}
+export interface OnlinePaymentEventsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  gateway: string;
+  event_id: string;
+  online_payment_id: string | null;
+  type: string;
+  result: string;
+  payload: Json;
+  created_at: Generated<Date>;
+}
+export interface OnlineRefundsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  bill_id: string;
+  online_payment_id: string;
+  amount_paise: number;
+  reason: string;
+  status: Generated<'pending' | 'succeeded' | 'failed'>;
+  gateway_refund_id: string | null;
+  failure_reason: string | null;
+  idempotency_key: string;
+  last_checked_at: NullableTimestamp;
+  refund_id: string | null;
+  created_by: string;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  finished_at: NullableTimestamp;
+}
 export interface RefundsTable {
   id: Generated<string>;
   tenant_id: string;
@@ -1706,6 +1766,9 @@ export interface Database {
   cash_movements: CashMovementsTable;
   payments: PaymentsTable;
   refunds: RefundsTable;
+  online_payments: OnlinePaymentsTable;
+  online_payment_events: OnlinePaymentEventsTable;
+  online_refunds: OnlineRefundsTable;
   bill_prints: BillPrintsTable;
   printers: PrintersTable;
   dining_tables: DiningTablesTable;

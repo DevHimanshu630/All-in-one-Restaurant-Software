@@ -29,6 +29,12 @@ const JOBS = [
     lateAfterMs: 5 * 60_000,
   },
   {
+    name: 'online_payments',
+    label: 'Checks on open online payments',
+    every: 'Every minute',
+    lateAfterMs: 10 * 60_000,
+  },
+  {
     name: 'subscriptions',
     label: 'Trials, renewals and grace periods',
     every: 'Every hour',

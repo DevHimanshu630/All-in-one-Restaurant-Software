@@ -68,7 +68,7 @@ export interface BillConfig {
   /** The order types the service charge is added to. */
   serviceChargeOrderTypes: OrderChannel[];
   orderTypes: OrderChannel[];
-  paymentMethods: PaymentMethod[];
+  paymentMethods: Exclude<PaymentMethod, 'online'>[];
   printAfterPayment: boolean;
   /** Print a paper ticket for the kitchen when an order is sent. */
   kotPrinting: boolean;
@@ -1426,7 +1426,12 @@ export class BillsService {
       refunds
         .filter((r) => r.method === method)
         .reduce((sum, r) => sum + r.amount_paise, 0);
-    const methodWord = { cash: 'Cash', card: 'Card', upi: 'UPI' } as const;
+    const methodWord = {
+      cash: 'Cash',
+      card: 'Card',
+      upi: 'UPI',
+      online: 'Online',
+    } as const;
     const events: Bill['events'] = [
       {
         type: 'created' as const,
@@ -1651,7 +1656,12 @@ export class BillsService {
         createdAt: refund.created_at.toISOString(),
         createdByName: refund.created_by_name,
       })),
-      refundable: { cash: left('cash'), card: left('card'), upi: left('upi') },
+      refundable: {
+        cash: left('cash'),
+        card: left('card'),
+        upi: left('upi'),
+        online: left('online'),
+      },
       printCount: prints.length,
       events,
       cancelReason: bill.cancel_reason,
