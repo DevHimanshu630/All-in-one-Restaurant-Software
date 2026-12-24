@@ -38,6 +38,8 @@ import type {
   UpdateItemInput,
   UpdateOrderInput,
 } from './orders.schemas.js';
+import { DeliveryOutboxService } from '../delivery/delivery-outbox.service.js';
+import { PROVIDER_NAMES } from '../integrations/providers.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 
 type Trx = Transaction<Database>;
@@ -100,16 +102,19 @@ export class OrdersService {
     private readonly tickets: TicketsService,
     private readonly realtime: RealtimeService,
     @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly deliveryOutbox?: DeliveryOutboxService,
   ) {}
 
   async create(
     actor: AuthContext,
     outletId: string,
     input: CreateOrderInput,
+    /** An order sent by a delivery app. The outlet's own choice of what staff may take does not apply to it. */
+    fromApp = false,
   ): Promise<Order> {
     await this.outletAccess.assert(actor, outletId);
     const config = await this.bills.config(outletId);
-    if (!config.orderTypes.includes(input.orderType)) {
+    if (!fromApp && !config.orderTypes.includes(input.orderType)) {
       throw fieldError(
         'orderType',
         `This outlet does not take ${input.orderType.replace('_', '-')} orders.`,
@@ -642,6 +647,12 @@ export class OrdersService {
         from: order.status,
         reason,
       });
+      if (order.source)
+        void this.deliveryOutbox?.orderChanged(
+          actor.tenantId,
+          orderId,
+          'cancelled',
+        );
       await this.bills.audit(trx, actor, 'order.cancelled', {
         orderId,
         outletId: order.outlet_id,
@@ -1144,6 +1155,14 @@ export class OrdersService {
    */
   async bill(actor: AuthContext, orderId: string): Promise<Order> {
     return this.change(actor, orderId, async (trx, order, config) => {
+      if (order.source) {
+        // The customer paid the app, and the app accounts for the GST on it.
+        throw new ApiException(
+          409,
+          'ORDER_PAID_ON_APP',
+          `This order was paid on ${PROVIDER_NAMES[order.source] ?? 'the delivery app'}. No bill is made for it here.`,
+        );
+      }
       const items = await trx
         .selectFrom('order_items')
         .select(['id', 'kot_id'])
@@ -1375,6 +1394,9 @@ export class OrdersService {
         order.id,
         'order_ready',
       );
+    // An order from a delivery app: the app is told too.
+    if (order.source)
+      void this.deliveryOutbox?.orderChanged(actor.tenantId, order.id, status);
     await this.event(trx, actor, order.id, 'status_changed', {
       from: order.status,
       to: status,
@@ -1403,6 +1425,8 @@ export class OrdersService {
 
   /** An order is done only when nothing is owed on it. */
   private async assertSettled(trx: Trx, order: OrderRow): Promise<void> {
+    // An order from a delivery app is paid on the app.
+    if (order.source) return;
     const bill = order.bill_id
       ? await trx
           .selectFrom('bills')
@@ -1819,6 +1843,13 @@ export class OrdersService {
       number: row.seq,
       businessDate: row.business_date,
       orderType: row.order_type,
+      source: row.source
+        ? {
+            key: row.source,
+            name: PROVIDER_NAMES[row.source] ?? row.source,
+            ref: row.external_ref ?? '',
+          }
+        : null,
       status: row.status,
       priority: row.priority,
       table:

@@ -1,3 +1,4 @@
+import { PROVIDER_NAMES } from '../integrations/providers.js';
 import { Injectable } from '@nestjs/common';
 import { type Selectable, sql, type Transaction } from 'kysely';
 import type { AuthContext } from '../auth/auth.types.js';
@@ -552,6 +553,7 @@ export class TicketsService {
         'waiter_id',
         'customer_name',
         'notes',
+        'source',
       ])
       .where('id', 'in', [...new Set(kots.map((kot) => kot.order_id))])
       .execute();
@@ -615,6 +617,9 @@ export class TicketsService {
           id: order.id,
           number: order.seq,
           orderType: order.order_type,
+          source: order.source
+            ? (PROVIDER_NAMES[order.source] ?? order.source)
+            : null,
           tableName: order.table_name,
           priority: order.priority,
           waiterId: order.waiter_id,

@@ -449,6 +449,49 @@ export interface PaymentsTable {
   created_at: Generated<Date>;
 }
 
+export interface ExternalOrdersTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  platform: string;
+  platform_order_id: string;
+  order_id: string | null;
+  status: Generated<'received' | 'cancelled'>;
+  customer_name: string | null;
+  items: Json;
+  subtotal_paise: Generated<number>;
+  discount_paise: Generated<number>;
+  tax_paise: Generated<number>;
+  charges_paise: Generated<number>;
+  total_paise: Generated<number>;
+  needs_attention: Generated<boolean>;
+  attention_note: string | null;
+  cancel_reason: string | null;
+  payload: Json;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+export interface ExternalOrderEventsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  platform: string;
+  event_id: string;
+  external_order_id: string | null;
+  type: string;
+  result: string;
+  payload: Json;
+  created_at: Generated<Date>;
+}
+export interface ExternalItemLinksTable {
+  id: Generated<string>;
+  tenant_id: string;
+  platform: string;
+  platform_item_id: string;
+  name: string;
+  item_id: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
 export type OnlinePaymentStatus =
   | 'pending'
   | 'succeeded'
@@ -612,6 +655,10 @@ export interface OrdersTable {
   cancelled_by: string | null;
   cancel_reason: string | null;
   completed_at: NullableTimestamp;
+  /** The delivery app the order came from; null when staff took it. */
+  source: Generated<string | null>;
+  /** The app's own number of the order. */
+  external_ref: Generated<string | null>;
   created_by: string;
   created_at: Timestamp;
   updated_at: Timestamp;
@@ -1769,6 +1816,9 @@ export interface Database {
   online_payments: OnlinePaymentsTable;
   online_payment_events: OnlinePaymentEventsTable;
   online_refunds: OnlineRefundsTable;
+  external_orders: ExternalOrdersTable;
+  external_order_events: ExternalOrderEventsTable;
+  external_item_links: ExternalItemLinksTable;
   bill_prints: BillPrintsTable;
   printers: PrintersTable;
   dining_tables: DiningTablesTable;
