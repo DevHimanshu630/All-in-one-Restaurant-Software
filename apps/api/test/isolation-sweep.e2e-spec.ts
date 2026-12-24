@@ -10,6 +10,7 @@ import { configureApp, initApp } from '../src/configure-app.js';
 import { PlatformDbService } from '../src/database/platform-db.service.js';
 import { PLATFORM_WIDE_TABLES } from '../src/database/rls-exempt.js';
 import { JsonLogger } from '../src/logging/json-logger.js';
+import { EntitlementsService } from '../src/subscriptions/entitlements.service.js';
 
 const RUN = randomUUID().slice(0, 8);
 
@@ -39,6 +40,13 @@ describe('Tenant isolation, every table (e2e)', () => {
         password: 'blue kettle forty',
       });
     expect(res.status).toBe(201);
+    // This test touches every part of the product, so the restaurant gets the
+    // plan with everything, whatever plan new restaurants are given here.
+    await sql`
+      update subscriptions set plan_id = (select id from subscription_plans where code = 'pro')
+      where tenant_id = ${res.body.tenant.id as string}
+    `.execute(platform.db);
+    await app.get(EntitlementsService).forget(res.body.tenant.id as string);
     return {
       cookie: (res.headers['set-cookie'] as unknown as string[])[0].split(
         ';',

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { byStation, clock, duration, type KitchenItem, liveQuantity, nextKitchenStep, servedWord, ticketPlace, ticketSeconds, urgency } from "./kitchen";
 
-const order = { id: "o", number: 7, orderType: "dine_in" as const, tableName: null, priority: "normal" as const, waiterId: null, waiterName: null, customerName: null, notes: null };
+const order = { id: "o", number: 7, orderType: "dine_in" as const, source: null, tableName: null, priority: "normal" as const, waiterId: null, waiterName: null, customerName: null, notes: null };
 
 describe("clock", () => {
   it("shows minutes and seconds, and hours once there are any", () => {

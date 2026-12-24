@@ -7,6 +7,7 @@ import { CacheModule } from './cache/cache.module.js';
 import { ConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
+import { IntegrationsModule } from './integrations/integrations.module.js';
 import { InventoryModule } from './inventory/inventory.module.js';
 import { PlatformCoreModule } from './platform/platform-core.module.js';
 import { PlatformModule } from './platform/platform.module.js';
@@ -16,6 +17,10 @@ import { KitchenModule } from './kitchen/kitchen.module.js';
 
 import { MailModule } from './mail/mail.module.js';
 import { MenuModule } from './menu/menu.module.js';
+import { DeliveryCoreModule } from './delivery/delivery-core.module.js';
+import { DeliveryModule } from './delivery/delivery.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
+import { OnlinePaymentsModule } from './online-payments/online-payments.module.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { OutletsModule } from './outlets/outlets.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
@@ -58,6 +63,11 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     PurchasingModule,
     PlatformModule,
     SubscriptionsModule,
+    IntegrationsModule,
+    NotificationsModule,
+    OnlinePaymentsModule,
+    DeliveryCoreModule,
+    DeliveryModule,
   ],
 })
 export class AppModule {}

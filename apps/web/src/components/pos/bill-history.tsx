@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { Spinner } from "@/components/ui/spinner";
 import { TextField } from "@/components/ui/text-field";
-import { type BillHistoryRow, billState, billTitle, type HistoryStatus, istDate, listBillHistory, listCashiers, METHOD_LABELS, type Page, type PaymentMethod } from "@/lib/bills";
+import { type BillHistoryRow, billState, billTitle, type HistoryStatus, istDate, listBillHistory, listCashiers, METHOD_LABELS, type Page, RECEIVED_METHODS, type ReceivedMethod } from "@/lib/bills";
 import { whenText } from "@/lib/cash-register";
 import { cn } from "@/lib/cn";
 import { formatInr } from "@/lib/money";
@@ -45,7 +45,7 @@ function History({ outletId, outletName }: { outletId: string; outletName: strin
   const [range, setRange] = useState<Range>("today");
   const [dates, setDates] = useState(() => datesOf("today"));
   const [status, setStatus] = useState<HistoryStatus | "">("");
-  const [method, setMethod] = useState<PaymentMethod | "">("");
+  const [method, setMethod] = useState<ReceivedMethod | "">("");
   const [cashierId, setCashierId] = useState("");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -133,9 +133,9 @@ function History({ outletId, outletName }: { outletId: string; outletName: strin
               </option>
             ))}
           </SelectField>
-          <SelectField label="Paid by" value={method} onChange={(e) => change(setMethod)(e.target.value as PaymentMethod | "")}>
+          <SelectField label="Paid by" value={method} onChange={(e) => change(setMethod)(e.target.value as ReceivedMethod | "")}>
             <option value="">Any method</option>
-            {(["cash", "upi", "card"] as const).map((option) => (
+            {RECEIVED_METHODS.map((option) => (
               <option key={option} value={option}>
                 {METHOD_LABELS[option]}
               </option>

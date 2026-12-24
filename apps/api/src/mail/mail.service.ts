@@ -17,6 +17,10 @@ export interface Email {
   text: string;
   html: string;
   attachments?: { filename: string; content: Buffer; contentType: string }[];
+  /** The name shown as the sender, in front of the platform's own address. */
+  fromName?: string;
+  /** Where a reply goes. */
+  replyTo?: string;
 }
 
 /**
@@ -69,7 +73,15 @@ export class MailService implements OnApplicationShutdown {
     }
     const started = Date.now();
     try {
-      await this.transporter.sendMail({ from: this.env.MAIL_FROM, ...email });
+      const { fromName, ...message } = email;
+      // The address stays the platform's (so the mail is not rejected as
+      // forged); only the name in front of it is the restaurant's.
+      const address =
+        /<([^>]+)>/.exec(this.env.MAIL_FROM)?.[1] ?? this.env.MAIL_FROM;
+      await this.transporter.sendMail({
+        from: fromName ? { name: fromName, address } : this.env.MAIL_FROM,
+        ...message,
+      });
     } catch (error) {
       // Shown on the platform's integration health screen.
       await this.monitoring?.integration('email', false, {

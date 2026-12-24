@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { getIntegrations, getSystemHealth, type IntegrationHealth, type SystemHealth } from "@/lib/platform";
+import Link from "next/link";
+import { getIntegrationFailures, getIntegrations, getSystemHealth, type IntegrationHealth, type SystemHealth } from "@/lib/platform";
 import { formatDateTime } from "@/lib/staff";
 import { NeedsPlatformPermission } from "./platform-shell";
 import { Failed, Panel, useLoad } from "./shared";
@@ -58,6 +59,7 @@ function Health() {
   const [turn, setTurn] = useState(0);
   const system = useLoad((signal) => getSystemHealth(signal), [turn]);
   const integrations = useLoad((signal) => getIntegrations(signal), [turn]);
+  const failures = useLoad((signal) => getIntegrationFailures(signal), [turn]);
 
   // Keeps the screen current while it is open, so a failed job shows within half a minute.
   useEffect(() => {
@@ -206,6 +208,63 @@ function Health() {
             </Panel>
           ))}
         </div>
+      )}
+      <h2 className="mb-1 mt-6 text-sm font-semibold text-ink">Restaurants&apos; own connections</h2>
+      <p className="mb-3 text-sm text-muted">Calls that failed between a restaurant and its payment gateway, SMS, WhatsApp or delivery app. No keys and no customer details are shown.</p>
+      {failures.load.phase === "failed" && !failures.latest && (
+        <Panel>
+          <Failed what="The failed calls" message={failures.load.message} onRetry={failures.reload} />
+        </Panel>
+      )}
+      {failures.latest && (
+        <Panel>
+          {failures.latest.alerts.length > 0 && (
+            <ul className="divide-y divide-line border-b border-line">
+              {failures.latest.alerts.map((alert, index) => (
+                <li key={index} className="flex flex-col gap-1 p-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                  <div className="min-w-0">
+                    <State tone="bad">
+                      {alert.provider} keeps failing at{" "}
+                      <Link href={`/platform/restaurants/view?id=${alert.restaurant.id}`} className="underline underline-offset-2 hover:text-brand">
+                        {alert.restaurant.name}
+                      </Link>
+                    </State>
+                    {alert.lastError && <p className="mt-1 break-words text-sm text-muted">{alert.lastError}</p>}
+                  </div>
+                  <p className="shrink-0 text-sm text-muted">
+                    {alert.failures} failed since {formatDateTime(alert.openedAt)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+          {failures.latest.failures.length === 0 ? (
+            <div className="p-4">
+              <State tone="good">No failed calls</State>
+            </div>
+          ) : (
+            <details className="p-4" open={failures.latest.alerts.length > 0}>
+              <summary className="cursor-pointer text-sm font-medium text-ink">Latest failed calls ({failures.latest.failures.length})</summary>
+              <ul className="mt-3 divide-y divide-line">
+                {failures.latest.failures.slice(0, 30).map((f) => (
+                  <li key={f.id} className="grid grid-cols-1 gap-1 py-2 text-sm sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-4">
+                    <span className="text-muted">{formatDateTime(f.at)}</span>
+                    <span className="min-w-0">
+                      <span className="font-medium text-ink">
+                        {f.restaurant.name} · {f.provider}
+                      </span>{" "}
+                      <span className="text-muted">
+                        ({f.direction === "out" ? "sent" : "received"}
+                        {f.status === "gave_up" ? ", gave up" : `, tried ${f.attempts}×`})
+                      </span>
+                      <span className="block break-words text-ink">{f.error ?? "No reason was given."}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </Panel>
       )}
       <p className="mt-4 text-sm text-muted">
         Payment gateway, SMS and WhatsApp appear here when they are connected. Server metrics and alerts live in the monitoring tool, which is set up with production.

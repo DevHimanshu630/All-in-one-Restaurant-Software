@@ -8,17 +8,39 @@ import { FormAlert } from "@/components/ui/form-alert";
 import { TextField } from "@/components/ui/text-field";
 import { ApiError } from "@/lib/api-client";
 import { readFormError } from "@/lib/auth";
-import { type Bill, lineChoices, lineShare, METHOD_LABELS, type PaymentMethod, type RefundInput } from "@/lib/bills";
+import { type Bill, lineChoices, lineShare, METHOD_LABELS, methodWord, type PaymentMethod, type ReceivedMethod, type RefundInput } from "@/lib/bills";
+import { whenText } from "@/lib/cash-register";
 import { cn } from "@/lib/cn";
 import { formatInr, parseRupees, rupeesInput } from "@/lib/money";
+import { type OnlinePayment, refundableOnline } from "@/lib/online-payments";
 
 const REASONS = ["Guest complaint", "Wrong item served", "Item not available", "Billing mistake"];
 const WAYS: PaymentMethod[] = ["cash", "upi", "card"];
 
-/** Gives money back on a paid bill, by an amount or by choosing the items it is for. */
-export function RefundDialog({ bill, onClose, refund }: { bill: Bill; onClose: () => void; refund: (input: RefundInput) => Promise<Bill> }) {
-  const ways = WAYS.filter((way) => bill.refundable[way] > 0);
-  const [method, setMethod] = useState<PaymentMethod>(ways[0] ?? "cash");
+/**
+ * Gives money back on a paid bill, by an amount or by choosing the items it is
+ * for. Money the guest paid online goes back through the payment gateway, on
+ * the payment it came in on.
+ */
+export function RefundDialog({
+  bill,
+  online = [],
+  onClose,
+  refund,
+  refundOnline,
+}: {
+  bill: Bill;
+  /** The online payments of the bill; those with money left on them can be refunded. */
+  online?: OnlinePayment[];
+  onClose: () => void;
+  refund: (input: RefundInput) => Promise<Bill>;
+  refundOnline?: (paymentId: string, input: { idempotencyKey: string; amountPaise: number; reason: string }) => Promise<void>;
+}) {
+  const onlinePaid = refundOnline ? refundableOnline(online) : [];
+  const ways: ReceivedMethod[] = [...WAYS.filter((way) => bill.refundable[way] > 0), ...(onlinePaid.length > 0 ? (["online"] as const) : [])];
+  const [method, setMethod] = useState<ReceivedMethod>(ways[0] ?? "cash");
+  const [paymentId, setPaymentId] = useState(onlinePaid[0]?.id);
+  const onlinePayment = onlinePaid.find((payment) => payment.id === paymentId) ?? onlinePaid[0];
   const [mode, setMode] = useState<"amount" | "items">("amount");
   const [amount, setAmount] = useState("");
   const [picked, setPicked] = useState<Record<string, number>>({});
@@ -28,10 +50,14 @@ export function RefundDialog({ bill, onClose, refund }: { bill: Bill; onClose: (
   const [busy, setBusy] = useState(false);
   const key = useRef<string | undefined>(undefined);
 
-  const room = bill.refundable[method];
+  const isOnline = method === "online";
+  const room = isOnline ? (onlinePayment?.refundablePaise ?? 0) : bill.refundable[method];
+  const upTo = (way: ReceivedMethod) => (way === "online" ? onlinePaid.reduce((sum, payment) => sum + payment.refundablePaise, 0) : bill.refundable[way]);
   const lines = bill.lines.filter((line) => line.status === "active");
   const itemsTotal = lines.reduce((sum, line) => sum + lineShare(line, picked[line.id] ?? 0), 0);
-  const value = mode === "items" ? itemsTotal : amount.trim() === "" ? room : parseRupees(amount);
+  // An online refund is an amount on one payment; the gateway knows nothing of items.
+  const byItems = mode === "items" && !isOnline;
+  const value = byItems ? itemsTotal : amount.trim() === "" ? room : parseRupees(amount);
   const step = (lineId: string, by: number, most: number) => {
     setPicked((now) => ({ ...now, [lineId]: Math.max(0, Math.min(most, (now[lineId] ?? 0) + by)) }));
     setFields((now) => ({ ...now, amount: undefined }));
@@ -40,8 +66,8 @@ export function RefundDialog({ bill, onClose, refund }: { bill: Bill; onClose: (
   async function submit(event: FormEvent) {
     event.preventDefault();
     const problems: typeof fields = {};
-    if (value === undefined || value < 1) problems.amount = mode === "items" ? "Choose the items to refund." : "Enter the amount to refund.";
-    else if (value > room) problems.amount = `At most ${formatInr(room)} can be refunded by ${METHOD_LABELS[method] === "UPI" ? "UPI" : METHOD_LABELS[method].toLowerCase()}.`;
+    if (value === undefined || value < 1) problems.amount = byItems ? "Choose the items to refund." : "Enter the amount to refund.";
+    else if (value > room) problems.amount = isOnline ? `At most ${formatInr(room)} can be refunded on this online payment.` : `At most ${formatInr(room)} can be refunded by ${methodWord(method)}.`;
     if (reason.trim().length < 3) problems.reason = "Enter a reason.";
     setFields(problems);
     setFormError(undefined);
@@ -49,11 +75,16 @@ export function RefundDialog({ bill, onClose, refund }: { bill: Bill; onClose: (
     key.current ??= crypto.randomUUID();
     setBusy(true);
     try {
+      if (method === "online") {
+        if (!onlinePayment || !refundOnline) return;
+        await refundOnline(onlinePayment.id, { idempotencyKey: key.current, amountPaise: value, reason: reason.trim() });
+        return onClose();
+      }
       await refund({
         idempotencyKey: key.current,
         method,
         reason: reason.trim(),
-        ...(mode === "items"
+        ...(byItems
           ? {
               items: Object.entries(picked)
                 .filter(([, quantity]) => quantity > 0)
@@ -63,11 +94,12 @@ export function RefundDialog({ bill, onClose, refund }: { bill: Bill; onClose: (
       });
       onClose();
     } catch (error) {
-      if (error instanceof ApiError) {
+      // Without an answer from the server the same key goes again, so the refund is never given twice.
+      if (error instanceof ApiError && error.status !== 0) {
         key.current = undefined;
         const read = readFormError(error);
         setFields({ amount: read.fields.amountPaise ?? read.fields.items, reason: read.fields.reason });
-        setFormError(read.message ?? read.fields.method);
+        setFormError(read.message ?? read.fields.method ?? read.fields.idempotencyKey);
       } else {
         setFormError("The refund may not have been recorded. Check your connection and press the button again: it will not be given twice.");
       }
@@ -97,23 +129,57 @@ export function RefundDialog({ bill, onClose, refund }: { bill: Bill; onClose: (
                 className={cn("rounded-control border px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand", method === way ? "border-brand bg-brand-soft" : "border-line bg-surface hover:bg-canvas")}
               >
                 <span className="block text-sm font-medium text-ink">{METHOD_LABELS[way]}</span>
-                <span className="block text-xs tabular-nums text-muted">up to {formatInr(bill.refundable[way])}</span>
+                <span className="block text-xs tabular-nums text-muted">up to {formatInr(upTo(way))}</span>
               </button>
             ))}
           </div>
-          <p className="mt-1.5 text-xs text-muted">{method === "cash" ? "The cash comes out of the cash drawer." : `Recorded here only. Return the money to the guest from your ${method === "card" ? "card machine" : "UPI app"}.`}</p>
+          {ways.length === 0 && <p className="text-sm text-muted">Nothing on this bill can be refunded right now.</p>}
+          {!isOnline && ways.length > 0 && <p className="mt-1.5 text-xs text-muted">{method === "cash" ? "The cash comes out of the cash drawer." : `Recorded here only. Return the money to the guest from your ${method === "card" ? "card machine" : "UPI app"}.`}</p>}
         </div>
 
-        <div role="radiogroup" aria-label="Refund by" className="grid grid-cols-2 gap-1 rounded-control bg-canvas p-1">
-          <button type="button" role="radio" aria-checked={mode === "amount"} onClick={() => (setMode("amount"), setFields({}))} className={segment(mode === "amount")}>
-            An amount
-          </button>
-          <button type="button" role="radio" aria-checked={mode === "items"} onClick={() => (setMode("items"), setFields({}))} className={segment(mode === "items")}>
-            Chosen items
-          </button>
-        </div>
+        {isOnline && (
+          <div className="rounded-control border border-line bg-canvas px-4 py-3 text-sm">
+            <p className="font-medium text-ink">The money goes back through the payment gateway</p>
+            <p className="mt-0.5 text-muted">It returns to the card, bank account or UPI the guest paid with; you hand over nothing. The bill shows it as refunded once the gateway confirms, usually within minutes. Until then it shows as &ldquo;on its way back&rdquo;. It can take a few working days to reach the guest.</p>
+          </div>
+        )}
+        {isOnline && onlinePaid.length > 1 && (
+          <div role="radiogroup" aria-label="Online payment to refund" className="space-y-2">
+            <p className="text-sm font-medium text-ink">Which online payment?</p>
+            {onlinePaid.map((payment) => (
+              <button
+                key={payment.id}
+                type="button"
+                role="radio"
+                aria-checked={onlinePayment?.id === payment.id}
+                onClick={() => {
+                  setPaymentId(payment.id);
+                  setFields({});
+                }}
+                className={cn("flex w-full items-center justify-between gap-3 rounded-control border px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand", onlinePayment?.id === payment.id ? "border-brand bg-brand-soft" : "border-line bg-surface hover:bg-canvas")}
+              >
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium tabular-nums text-ink">{formatInr(payment.amountPaise)} paid online</span>
+                  <span className="block truncate text-xs text-muted">{whenText(payment.finishedAt ?? payment.createdAt)}</span>
+                </span>
+                <span className="shrink-0 text-xs tabular-nums text-muted">up to {formatInr(payment.refundablePaise)}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
-        {mode === "amount" ? (
+        {!isOnline && (
+          <div role="radiogroup" aria-label="Refund by" className="grid grid-cols-2 gap-1 rounded-control bg-canvas p-1">
+            <button type="button" role="radio" aria-checked={mode === "amount"} onClick={() => (setMode("amount"), setFields({}))} className={segment(mode === "amount")}>
+              An amount
+            </button>
+            <button type="button" role="radio" aria-checked={mode === "items"} onClick={() => (setMode("items"), setFields({}))} className={segment(mode === "items")}>
+              Chosen items
+            </button>
+          </div>
+        )}
+
+        {!byItems ? (
           <TextField
             label="Amount to refund"
             prefix="₹"
@@ -123,7 +189,7 @@ export function RefundDialog({ bill, onClose, refund }: { bill: Bill; onClose: (
             value={amount}
             onChange={(e) => (setAmount(e.target.value), setFields((now) => ({ ...now, amount: undefined })))}
             error={fields.amount}
-            hint={`Leave empty to refund all ${formatInr(room)} paid by ${METHOD_LABELS[method] === "UPI" ? "UPI" : METHOD_LABELS[method].toLowerCase()}.`}
+            hint={isOnline ? `Leave empty to refund all ${formatInr(room)} left on this online payment.` : `Leave empty to refund all ${formatInr(room)} paid by ${methodWord(method)}.`}
           />
         ) : (
           <div>
@@ -179,7 +245,7 @@ export function RefundDialog({ bill, onClose, refund }: { bill: Bill; onClose: (
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" loading={busy} className="bg-danger hover:bg-danger/90">
+          <Button type="submit" loading={busy} disabled={ways.length === 0} className="bg-danger hover:bg-danger/90">
             {value !== undefined && value > 0 && value <= room ? `Refund ${formatInr(value)}` : "Refund"}
           </Button>
         </div>

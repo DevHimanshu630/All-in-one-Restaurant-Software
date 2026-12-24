@@ -22,7 +22,9 @@ export type NavIcon =
   | "usage"
   | "health"
   | "plans"
-  | "revenue";
+  | "revenue"
+  | "connections"
+  | "messages";
 
 export interface NavItem {
   label: string;
@@ -59,6 +61,10 @@ export const TENANT_NAV: NavItem[] = [
   { label: "Settings", icon: "settings", href: "/settings/restaurant", permission: "business.manage" },
   // The plan, what it costs and the invoices. The owner's alone.
   { label: "Subscription", icon: "subscriptions", href: "/settings/subscription", permission: "subscription.manage" },
+  // Payments, SMS, WhatsApp and delivery apps. Managers see what was sent; only the owner changes keys.
+  { label: "Connections", icon: "connections", href: "/settings/connections", permission: "integrations.view" },
+  // Which messages customers get, and by which channel.
+  { label: "Customer messages", icon: "messages", href: "/settings/customer-messages", permission: "integrations.view" },
 ];
 
 /** Sidebar of the platform (super admin) area. */

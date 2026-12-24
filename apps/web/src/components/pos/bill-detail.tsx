@@ -3,7 +3,7 @@
 import { Ban, Banknote, CircleDot, Printer, ReceiptText, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { FoodMark } from "@/components/menu/food-mark";
 import { RequirePermission } from "@/components/session/require-permission";
 import { useSession } from "@/components/session/session-provider";
@@ -17,9 +17,11 @@ import type { PaperWidth } from "@/lib/printers";
 import { whenText } from "@/lib/cash-register";
 import { cn } from "@/lib/cn";
 import { formatInr } from "@/lib/money";
+import { checkOnlinePayment, hasOpenOnline, listOnlinePayments, type OnlinePayment, onlineAttempts, onlineRefundStatus, onlineReviews, openOnlineRefunds, refundOnlinePayment } from "@/lib/online-payments";
 import { CHANNEL_LABELS } from "@/lib/outlet-menu";
 import { ReasonDialog } from "./bill-dialogs";
 import { usePrint } from "./bill-print";
+import { OnlineAttempts, ReviewBox } from "./online-payment";
 import { RefundDialog } from "./refund-dialog";
 
 const CANCEL_REASONS = ["Guest left without paying", "Made by mistake", "Duplicate bill", "Test bill"];
@@ -39,6 +41,9 @@ function Detail() {
   const { session, outlet, setOutlet } = useSession();
   const router = useRouter();
   const [bill, setBill] = useState<Bill>();
+  const [online, setOnline] = useState<OnlinePayment[]>([]);
+  const [checking, setChecking] = useState<string>();
+  const [onlineProblem, setOnlineProblem] = useState<string>();
   const [problem, setProblem] = useState<string>();
   const [asking, setAsking] = useState<"refund" | "cancel">();
   const [notice, setNotice] = useState<string>();
@@ -55,6 +60,9 @@ function Detail() {
     (billId ? getBill(billId, controller.signal) : Promise.reject(new ApiError(missing, 404, "NOT_FOUND")))
       .then((loaded) => {
         setBill(loaded);
+        listOnlinePayments(loaded.id, controller.signal)
+          .then(setOnline)
+          .catch(() => undefined);
         // The paper of the outlet's receipt printer decides the layout of "Print".
         getBillingSetup(loaded.outletId, controller.signal)
           .then((setup) => setReceiptPaper(setup.receiptPaper))
@@ -66,6 +74,27 @@ function Detail() {
       });
     return () => controller.abort();
   }, []);
+
+  const billId = bill?.id;
+  /** Loads the online payments again, and the bill with them: a payment or refund the gateway confirmed changes both. */
+  const reloadOnline = useCallback(async (id: string, signal?: AbortSignal) => {
+    const [payments, fresh] = await Promise.all([listOnlinePayments(id, signal), getBill(id, signal)]);
+    if (signal?.aborted) return;
+    setOnline(payments);
+    setBill(fresh);
+  }, []);
+
+  // While a link or an online refund is waiting on the gateway, keep asking, so the page settles by itself.
+  const waiting = hasOpenOnline(online);
+  useEffect(() => {
+    if (!billId || !waiting) return;
+    const controller = new AbortController();
+    const timer = setInterval(() => void reloadOnline(billId, controller.signal).catch(() => undefined), 5000);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [billId, waiting, reloadOnline]);
 
   if (problem) {
     return (
@@ -81,7 +110,24 @@ function Detail() {
 
   const state = billState({ status: bill.status, paidPaise: bill.amounts.paidPaise, refundedPaise: bill.amounts.refundedPaise });
   const mayManage = can(session, "billing.manage");
-  const refundable = bill.refundable.cash + bill.refundable.card + bill.refundable.upi;
+  const refundable = bill.refundable.cash + bill.refundable.card + bill.refundable.upi + (bill.refundable.online ?? 0);
+  const attempts = onlineAttempts(online);
+  const reviews = onlineReviews(online);
+  const openRefunds = openOnlineRefunds(online);
+
+  /** Asks the gateway where a payment or a refund of it stands, then shows what is true now. */
+  async function checkOnline(paymentId: string, refundId?: string) {
+    setChecking(refundId ?? paymentId);
+    setOnlineProblem(undefined);
+    try {
+      await checkOnlinePayment(paymentId);
+      await reloadOnline(bill!.id);
+    } catch (error) {
+      setOnlineProblem(`The payment gateway could not be asked${error instanceof ApiError ? `: ${error.message}` : "."} Try again in a moment.`);
+    } finally {
+      setChecking(undefined);
+    }
+  }
   const open = bill.status === "draft" || bill.status === "finalised" || bill.status === "partially_paid";
   const mayCancel = bill.status === "draft" || (mayManage && bill.status !== "cancelled" && refundable === 0);
   const units = unitsOn(bill);
@@ -173,6 +219,18 @@ function Detail() {
           </button>
         </div>
       )}
+      {onlineProblem && (
+        <div role="alert" className="mb-4 rounded-control border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-ink">
+          {onlineProblem}
+        </div>
+      )}
+      {reviews.length > 0 && (
+        <div className="mb-4 space-y-2">
+          {reviews.map((payment) => (
+            <ReviewBox key={payment.id} payment={payment} />
+          ))}
+        </div>
+      )}
       {bill.printCount > 0 && bill.status !== "draft" && (
         <p className="mb-4 text-sm text-muted">
           Printed {bill.printCount} {bill.printCount === 1 ? "time" : "times"}. Printing it again as it stands now is marked &ldquo;Duplicate&rdquo;. To save a PDF, choose &ldquo;Save as PDF&rdquo; in the print window.
@@ -189,8 +247,8 @@ function Detail() {
         <p className="mb-4 text-sm text-muted">To cancel this bill, refund its payments first.</p>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="space-y-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-5">
           <section aria-label="Items" className="rounded-card border border-line bg-surface">
             <h2 className="border-b border-line px-5 py-3 text-base font-semibold text-ink">
               Items <span className="font-normal text-muted">· {units}</span>
@@ -235,14 +293,14 @@ function Detail() {
 
           <section aria-label="Payments and refunds" className="rounded-card border border-line bg-surface">
             <h2 className="border-b border-line px-5 py-3 text-base font-semibold text-ink">Payments and refunds</h2>
-            {bill.payments.length === 0 && bill.refunds.length === 0 ? (
+            {bill.payments.length === 0 && bill.refunds.length === 0 && openRefunds.length === 0 ? (
               <p className="px-5 py-6 text-sm text-muted">Nothing has been paid on this bill.</p>
             ) : (
               <ul className="divide-y divide-line text-sm">
                 {bill.payments.map((payment) => (
                   <li key={payment.id} className="flex items-start justify-between gap-4 px-5 py-3">
                     <div className="min-w-0">
-                      <p className="font-medium text-ink">{paymentText(payment)}</p>
+                      <p className="break-all font-medium text-ink">{paymentText(payment)}</p>
                       <p className="text-muted">
                         {whenText(payment.createdAt)} · {payment.createdByName}
                         {payment.changePaise > 0 && payment.tenderedPaise !== null ? ` · received ${formatInr(payment.tenderedPaise)}, change ${formatInr(payment.changePaise)}` : ""}
@@ -263,6 +321,33 @@ function Detail() {
                     <p className="shrink-0 font-medium tabular-nums text-danger">- {formatInr(refund.amountPaise)}</p>
                   </li>
                 ))}
+                {openRefunds.map((refund) => {
+                  const state = onlineRefundStatus(refund.status);
+                  return (
+                    <li key={refund.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-5 py-3">
+                      <div className="min-w-0">
+                        <p className="flex flex-wrap items-center gap-2 font-medium text-ink">
+                          Online refund
+                          <Badge tone={state.tone}>{state.label}</Badge>
+                        </p>
+                        <p className="text-muted">
+                          {whenText(refund.createdAt)} · {refund.createdByName} · {refund.reason}
+                        </p>
+                        <p className={cn("break-words", refund.status === "failed" ? "text-danger" : "text-muted")}>
+                          {refund.status === "failed" ? `${refund.failureReason ?? "The gateway did not send it."} No money went back; it can be refunded again.` : "Sent to the payment gateway. It counts as refunded once the gateway confirms."}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-3">
+                        {refund.status === "pending" && (
+                          <Button variant="secondary" size="sm" loading={checking === refund.id} disabled={checking !== undefined} onClick={() => void checkOnline(refund.paymentId, refund.id)}>
+                            Check now
+                          </Button>
+                        )}
+                        <p className={cn("font-medium tabular-nums", refund.status === "failed" ? "text-muted line-through" : "text-warning")}>- {formatInr(refund.amountPaise)}</p>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
             <dl className="space-y-1.5 border-t border-line bg-canvas/50 px-5 py-4 text-sm">
@@ -272,6 +357,8 @@ function Detail() {
               {bill.amounts.refundedPaise > 0 && <Amount strong label="Kept" value={formatInr(bill.amounts.paidPaise - bill.amounts.refundedPaise)} />}
             </dl>
           </section>
+
+          <OnlineAttempts attempts={attempts} checking={checking} onCheck={(payment) => void checkOnline(payment.id)} />
         </div>
 
         <aside className="space-y-5">
@@ -332,6 +419,13 @@ function Detail() {
       {asking === "refund" && (
         <RefundDialog
           bill={bill}
+          online={online}
+          refundOnline={async (paymentId, input) => {
+            const updated = await refundOnlinePayment(paymentId, input);
+            setOnline((now) => now.map((payment) => (payment.id === updated.id ? updated : payment)));
+            setNotice("The refund is on its way back through the payment gateway. It shows as refunded here once the gateway confirms.");
+            await reloadOnline(bill.id).catch(() => undefined);
+          }}
           onClose={() => setAsking(undefined)}
           refund={async (input) => {
             const updated = await refundBill(bill.id, input);

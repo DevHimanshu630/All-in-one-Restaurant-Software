@@ -57,6 +57,7 @@ import {
   updateOrderItem,
 } from "@/lib/orders";
 import { CHANNEL_LABELS, getOutletMenu, type OutletMenu, type OutletMenuItem } from "@/lib/outlet-menu";
+import { DeliveryDetails } from "./delivery-panel";
 import { MergeDialog, SplitDialog } from "./merge-split";
 import { CustomerSearch } from "./new-order";
 
@@ -120,6 +121,8 @@ function DetailsDialog({ order, setup, tables, onClose, save }: { order: Order; 
   const [address, setAddress] = useState(order.deliveryAddress ?? "");
   const [landmark, setLandmark] = useState(order.deliveryNotes ?? "");
   const [notes, setNotes] = useState(order.notes ?? "");
+  const [email, setEmail] = useState("");
+  const [emailError, setEmailError] = useState<string>();
   const [fields, setFields] = useState<Record<string, string | undefined>>({});
   const [formError, setFormError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -133,13 +136,19 @@ function DetailsDialog({ order, setup, tables, onClose, save }: { order: Order; 
     setFields(problems);
     setFormError(undefined);
     if (Object.keys(problems).length > 0) return;
+    if (email.trim() !== "" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setEmailError("Enter a valid email address.");
+      return;
+    }
     setBusy(true);
     // A new name with a mobile number is remembered, so the guest is found next time.
     let linked = customerId;
-    if (!linked && name.trim().length >= 2 && phone.trim() !== "") {
-      linked = await saveCustomer({ name: name.trim(), phone: phone.trim(), address: order.orderType === "delivery" ? address.trim() : undefined })
+    const mail = email.trim();
+    // Also when the guest is known already and has now given an email for receipts.
+    if ((!linked || mail !== "") && name.trim().length >= 2 && phone.trim() !== "") {
+      linked = await saveCustomer({ name: name.trim(), phone: phone.trim(), address: order.orderType === "delivery" ? address.trim() : undefined, email: mail || undefined })
         .then((customer) => customer.id)
-        .catch(() => null);
+        .catch(() => linked);
     }
     const failed = await save(
       {
@@ -197,6 +206,7 @@ function DetailsDialog({ order, setup, tables, onClose, save }: { order: Order; 
             setCustomerId(customer.id);
             setName(customer.name);
             setPhone(customer.phone);
+            setEmail(customer.email ?? "");
             if (customer.address && address === "") setAddress(customer.address);
           }}
         />
@@ -207,6 +217,18 @@ function DetailsDialog({ order, setup, tables, onClose, save }: { order: Order; 
             <TextField label="Landmark or instructions" optional autoComplete="off" maxLength={200} value={landmark} onChange={(e) => setLandmark(e.target.value)} />
           </>
         )}
+        <TextField
+          label="Customer's email"
+          optional
+          type="email"
+          inputMode="email"
+          autoComplete="off"
+          maxLength={254}
+          value={email}
+          onChange={(e) => (setEmail(e.target.value), setEmailError(undefined))}
+          error={emailError}
+          hint={phone.trim() === "" ? "Enter the mobile number too, so the email is kept with the customer." : "For sending the receipt by email."}
+        />
         <TextField label="Note about the order" optional autoComplete="off" maxLength={200} value={notes} onChange={(e) => setNotes(e.target.value)} hint="For example: birthday, in a hurry." />
         <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={onClose}>
@@ -597,6 +619,7 @@ function OrderScreen({ orderId }: { orderId: string }) {
               </p>
             )}
             {order.notes && <p className="text-sm font-medium text-warning">Note: {order.notes}</p>}
+            {order.source && <DeliveryDetails orderId={order.id} outletId={order.outletId} />}
             {live && (
               <div className="flex flex-wrap gap-2 pt-1">
                 <Button variant="secondary" size="sm" onClick={() => setAsking({ kind: "details" })}>
@@ -788,13 +811,14 @@ function OrderScreen({ orderId }: { orderId: string }) {
                       {step.label}
                     </Button>
                   )}
-                  {mayBill && unsent.length === 0 && sent.some((item) => item.status === "active") && order.bill?.status !== "paid" && (
+                  {order.source && <p className="text-center text-sm text-muted">Paid on {order.source.name}. No bill is made here.</p>}
+                  {!order.source && mayBill && unsent.length === 0 && sent.some((item) => item.status === "active") && order.bill?.status !== "paid" && (
                     <Button variant={step ? "secondary" : "primary"} size="lg" className="w-full" onClick={() => void toBill()}>
                       <Banknote aria-hidden className="size-4" />
                       {billIssued ? `Take payment · ${formatInr(order.bill?.duePaise ?? 0)}` : order.bill?.status === "draft" ? "Open the bill" : "Make the bill"}
                     </Button>
                   )}
-                  {!mayBill && unsent.length === 0 && !step && order.status !== "open" && <p className="text-center text-sm text-muted">{order.bill?.status === "paid" ? "Paid." : "The cashier makes the bill and takes the payment."}</p>}
+                  {!order.source && !mayBill && unsent.length === 0 && !step && order.status !== "open" && <p className="text-center text-sm text-muted">{order.bill?.status === "paid" ? "Paid." : "The cashier makes the bill and takes the payment."}</p>}
                   {!billIssued && (
                     <Button variant="secondary" className="w-full text-danger hover:bg-danger-soft" onClick={() => setAsking({ kind: "cancel" })}>
                       <Ban aria-hidden className="size-4" />

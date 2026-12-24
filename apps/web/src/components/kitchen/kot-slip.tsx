@@ -30,6 +30,7 @@ export function KotSlip({ ticket, paper, duplicate, outletName }: { ticket: Kitc
       <div className="flex justify-between gap-2">
         <span>
           Order #{ticket.order.number} · {CHANNEL_LABELS[ticket.order.orderType]}
+          {ticket.order.source ? ` · ${ticket.order.source}` : ""}
         </span>
         <span className="shrink-0">{billTime(ticket.createdAt)}</span>
       </div>

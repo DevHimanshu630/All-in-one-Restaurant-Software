@@ -52,6 +52,7 @@ export const cashSessionSchema = z.object({
     cash: z.number().int(),
     card: z.number().int(),
     upi: z.number().int(),
+    online: z.number().int(),
     payments: z.number().int(),
   }),
   movements: z.array(

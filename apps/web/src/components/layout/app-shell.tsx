@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, Armchair, BadgeIndianRupee, BookOpen, ChartColumn, ChefHat, CircleSlash, ClipboardList, CookingPot, CreditCard, History, Layers, LayoutDashboard, Lock, Megaphone, Menu, Package, Receipt, ScrollText, Server, Settings, ShoppingCart, Store, type LucideIcon, UserCog, Users, X } from "lucide-react";
+import { Activity, Armchair, BadgeIndianRupee, BookOpen, ChartColumn, ChefHat, CircleSlash, ClipboardList, CookingPot, CreditCard, History, Layers, LayoutDashboard, Lock, Megaphone, Menu, MessageSquareText, Package, Plug, Receipt, ScrollText, Server, Settings, ShoppingCart, Store, type LucideIcon, UserCog, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useState } from "react";
@@ -32,6 +32,8 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   health: Activity,
   plans: Layers,
   revenue: BadgeIndianRupee,
+  connections: Plug,
+  messages: MessageSquareText,
 };
 
 function Nav({

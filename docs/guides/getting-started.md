@@ -65,3 +65,15 @@ A new restaurant starts with a free trial: everything works and no payment detai
 - **Invoices** are under Subscription → Billing history, as PDFs.
 - If a renewal is missed, everything keeps working for a few days and we remind you. After that RMS becomes read-only until it is paid.
 - **Your data is never deleted** because of a missed payment, a downgrade or a cancellation.
+
+## Connections: online payment, messages and delivery apps
+
+Under **Settings → Connections** the owner connects the restaurant's own accounts with outside services. Your keys are stored encrypted, and after saving nobody can read them again, not even you: only the last four characters are shown.
+
+- **Payment gateway:** once connected, the cashier can choose **Online** on a bill. The customer scans a code or opens a link and pays on their own phone; the bill is marked paid by itself. If the payment fails, the bill stays unpaid and the customer can try again or pay at the counter. A manager can refund an online payment from the bill.
+- **SMS and WhatsApp:** connect your provider, then choose under **Settings → Customer messages** what customers are told: order confirmed, order ready, payment receipt. Email works without any connection.
+- **Delivery apps:** orders arrive in your order list and kitchen screen by themselves, marked with the app's name. The customer has paid the app, so you make no bill for them.
+
+The same screen shows every message sent and received, and lets you send a failed one again.
+
+At the moment the payment gateway, SMS, WhatsApp and delivery apps run in **test mode**: you can try everything, but no money moves and no real SMS is sent.

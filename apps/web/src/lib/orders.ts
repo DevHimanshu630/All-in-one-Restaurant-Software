@@ -47,6 +47,8 @@ export interface OrderSummary {
   number: number;
   businessDate: string;
   orderType: Channel;
+  /** The delivery app the order came from, with the app's own order number; null when staff took it. */
+  source: { key: string; name: string; ref: string } | null;
   status: OrderStatus;
   priority: "normal" | "urgent";
   table: { id: string; name: string } | null;
@@ -108,6 +110,8 @@ export interface Customer {
   name: string;
   phone: string;
   address: string | null;
+  /** For receipts by email; null when the customer has not given one. */
+  email: string | null;
 }
 
 export const listLiveOrders = (outletId: string, signal?: AbortSignal) => api<OrderSummary[]>(`/outlets/${outletId}/orders`, { signal });
@@ -155,7 +159,7 @@ export const updateTable = (id: string, input: Partial<{ name: string; seats: nu
   api<DiningTable>(`/tables/${id}`, { method: "PATCH", body: input });
 
 export const searchCustomers = (q: string, signal?: AbortSignal) => api<Customer[]>("/customers", { signal, query: { q } });
-export const saveCustomer = (input: { name: string; phone: string; address?: string }) => api<Customer>("/customers", { method: "POST", body: input });
+export const saveCustomer = (input: { name: string; phone: string; address?: string; email?: string }) => api<Customer>("/customers", { method: "POST", body: input });
 
 export const STATUS_LABELS: Record<OrderStatus, string> = {
   open: "Not sent yet",
@@ -185,8 +189,9 @@ export function statusLabel(order: Pick<OrderSummary, "status" | "orderType">): 
 export const LIVE: OrderStatus[] = ["open", "confirmed", "preparing", "ready", "served"];
 
 /** The step a person can take next on an order, with the words for its button; nothing when there is none. */
-export function nextStep(order: Pick<OrderSummary, "status" | "orderType" | "bill">): { status: OrderStatus; label: string } | undefined {
-  const paid = order.bill?.status === "paid";
+export function nextStep(order: Pick<OrderSummary, "status" | "orderType" | "bill"> & { source?: OrderSummary["source"] }): { status: OrderStatus; label: string } | undefined {
+  // An order from a delivery app was paid on the app.
+  const paid = order.bill?.status === "paid" || Boolean(order.source);
   switch (order.status) {
     case "confirmed":
       return { status: "preparing", label: "Mark as being prepared" };

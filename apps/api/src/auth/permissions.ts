@@ -31,6 +31,8 @@ export const PERMISSIONS = [
   'purchasing.approve',
   'reports.view',
   'subscription.manage',
+  'integrations.view',
+  'integrations.credentials',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -48,7 +50,10 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     (p) =>
       p !== 'subscription.manage' &&
       p !== 'audit.view' &&
-      p !== 'business.manage',
+      p !== 'business.manage' &&
+      // The keys of outside services open the restaurant's money and its
+      // customers' phones: they are the owner's.
+      p !== 'integrations.credentials',
   ),
   // Marking a dish as run out is done by whoever notices first: the
   // counter or the kitchen.
@@ -96,6 +101,7 @@ export function permissionsFor(role: UserRole): readonly Permission[] {
 export const OWNER_ONLY: readonly Permission[] = [
   'business.manage',
   'subscription.manage',
+  'integrations.credentials',
 ];
 
 /** The roles whose permissions an owner can change. The owner role always has everything. */
@@ -305,6 +311,17 @@ export const PERMISSION_GROUPS: {
     ],
   },
   {
+    name: 'Connections',
+    permissions: [
+      {
+        key: 'integrations.view',
+        label: 'Messages and outside services',
+        description:
+          'Choose which messages customers get, see what failed to send, and send it again.',
+      },
+    ],
+  },
+  {
     name: 'Owner only',
     permissions: [
       {
@@ -317,6 +334,12 @@ export const PERMISSION_GROUPS: {
         key: 'subscription.manage',
         label: 'Manage the subscription',
         description: 'The plan and its payments.',
+      },
+      {
+        key: 'integrations.credentials',
+        label: 'Keys of outside services',
+        description:
+          'Add, replace and remove the keys for the payment gateway, messaging and delivery apps.',
       },
     ],
   },

@@ -2,6 +2,7 @@
 
 import { Flame, History, Plus } from "lucide-react";
 import Link from "next/link";
+import { DeliveryAttention } from "./delivery-panel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { RequirePermission } from "@/components/session/require-permission";
@@ -84,6 +85,8 @@ function Board({ outletId, outletName }: { outletId: string; outletName: string 
         </div>
       </div>
 
+      <DeliveryAttention outletId={outletId} />
+
       {setup && setup.orderTypes.length > 1 && (
         <div className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:px-0" role="group" aria-label="Kind of order">
           <button type="button" aria-pressed={type === "all"} onClick={() => setType("all")} className={chip(type === "all")}>
@@ -134,7 +137,7 @@ function Board({ outletId, outletName }: { outletId: string; outletName: string 
                   <Badge tone={STATUS_TONES[order.status]}>{statusLabel(order)}</Badge>
                 </div>
                 <p className="text-sm text-muted">
-                  {CHANNEL_LABELS[order.orderType]}
+                  {order.source ? `${order.source.name} · ${order.source.ref}` : CHANNEL_LABELS[order.orderType]}
                   {order.guests ? ` · ${order.guests} guests` : ""} · {order.itemCount} {order.itemCount === 1 ? "item" : "items"} · {elapsed(order.createdAt)}
                 </p>
                 <div className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-3 text-sm">

@@ -273,6 +273,10 @@ export const orderSummarySchema = z.object({
   number: z.number().int(),
   businessDate: z.string(),
   orderType: channelSchema,
+  /** The delivery app the order came from, with the app's own order number. Null when staff took it. */
+  source: z
+    .object({ key: z.string(), name: z.string(), ref: z.string() })
+    .nullable(),
   status: z.enum(ORDER_STATUSES),
   priority: z.enum(['normal', 'urgent']),
   table: person.nullable(),

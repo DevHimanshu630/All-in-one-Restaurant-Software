@@ -118,6 +118,8 @@ In `.env` set `WEB_BIND=0.0.0.0`, `APP_ENV=development` and `PUBLIC_URL=http://<
 /opt/rms/infra/vps/deploy.sh          # the newest code of develop
 ```
 
+**Once, before the update that brings Connections (payment gateway, SMS and delivery app keys):** add a line `CREDENTIALS_KEY=` to `/opt/rms/infra/vps/.env` with the output of `openssl rand -base64 32`. It encrypts the keys restaurants enter. Without it a built-in key is used, which is only fit for test keys, and changing it later means entering every stored key again.
+
 The database is migrated first; the applications restart only if that succeeds. Then the health check is tried for two minutes; if it fails, the script says so and exits with an error. The database and the photos are kept. Every update is written to `/var/log/rms-deploy-history.log` with the versions, the time taken and who ran it.
 
 ## Go back to the version before

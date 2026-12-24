@@ -403,7 +403,7 @@ export interface InvoiceSequencesTable {
   last_seq: Generated<number>;
 }
 
-export type PaymentMethod = 'cash' | 'card' | 'upi';
+export type PaymentMethod = 'cash' | 'card' | 'upi' | 'online';
 
 export interface CashSessionsTable {
   id: Generated<string>;
@@ -449,6 +449,109 @@ export interface PaymentsTable {
   created_at: Generated<Date>;
 }
 
+export interface ExternalOrdersTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  platform: string;
+  platform_order_id: string;
+  order_id: string | null;
+  status: Generated<'received' | 'cancelled'>;
+  customer_name: string | null;
+  items: Json;
+  subtotal_paise: Generated<number>;
+  discount_paise: Generated<number>;
+  tax_paise: Generated<number>;
+  charges_paise: Generated<number>;
+  total_paise: Generated<number>;
+  needs_attention: Generated<boolean>;
+  attention_note: string | null;
+  cancel_reason: string | null;
+  payload: Json;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+export interface ExternalOrderEventsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  platform: string;
+  event_id: string;
+  external_order_id: string | null;
+  type: string;
+  result: string;
+  payload: Json;
+  created_at: Generated<Date>;
+}
+export interface ExternalItemLinksTable {
+  id: Generated<string>;
+  tenant_id: string;
+  platform: string;
+  platform_item_id: string;
+  name: string;
+  item_id: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+export type OnlinePaymentStatus =
+  | 'pending'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled'
+  | 'expired';
+export interface OnlinePaymentsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  bill_id: string;
+  amount_paise: number;
+  status: Generated<OnlinePaymentStatus>;
+  gateway: string;
+  gateway_order_id: string;
+  gateway_payment_id: string | null;
+  method: string | null;
+  failure_reason: string | null;
+  idempotency_key: string;
+  token: string;
+  needs_review: Generated<boolean>;
+  review_note: string | null;
+  expires_at: Timestamp;
+  last_checked_at: NullableTimestamp;
+  payment_id: string | null;
+  created_by: string;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  finished_at: NullableTimestamp;
+}
+export interface OnlinePaymentEventsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  gateway: string;
+  event_id: string;
+  online_payment_id: string | null;
+  type: string;
+  result: string;
+  payload: Json;
+  created_at: Generated<Date>;
+}
+export interface OnlineRefundsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string;
+  bill_id: string;
+  online_payment_id: string;
+  amount_paise: number;
+  reason: string;
+  status: Generated<'pending' | 'succeeded' | 'failed'>;
+  gateway_refund_id: string | null;
+  failure_reason: string | null;
+  idempotency_key: string;
+  last_checked_at: NullableTimestamp;
+  refund_id: string | null;
+  created_by: string;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  finished_at: NullableTimestamp;
+}
 export interface RefundsTable {
   id: Generated<string>;
   tenant_id: string;
@@ -508,6 +611,7 @@ export interface CustomersTable {
   name: string;
   phone: string;
   address: string | null;
+  email: Generated<string | null>;
   created_by: string | null;
   created_at: Timestamp;
   updated_at: Timestamp;
@@ -551,6 +655,10 @@ export interface OrdersTable {
   cancelled_by: string | null;
   cancel_reason: string | null;
   completed_at: NullableTimestamp;
+  /** The delivery app the order came from; null when staff took it. */
+  source: Generated<string | null>;
+  /** The app's own number of the order. */
+  external_ref: Generated<string | null>;
   created_by: string;
   created_at: Timestamp;
   updated_at: Timestamp;
@@ -1593,7 +1701,72 @@ export interface SubscriptionRemindersTable {
   sent_at: Timestamp;
 }
 
+export type IntegrationMessageStatus =
+  'queued' | 'succeeded' | 'failed' | 'gave_up' | 'blocked' | 'ignored';
+
+export interface IntegrationCredentialsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string | null;
+  provider: string;
+  secret: string;
+  hints: Json;
+  settings: Json;
+  status: Generated<'active' | 'disabled'>;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface IntegrationMessagesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string | null;
+  provider: string;
+  direction: 'in' | 'out';
+  kind: string;
+  status: IntegrationMessageStatus;
+  summary: string | null;
+  error: string | null;
+  attempts: Generated<number>;
+  next_attempt_at: NullableTimestamp;
+  idempotency_key: string | null;
+  payload: Json;
+  subject_type: string | null;
+  subject_id: string | null;
+  external_id: Generated<string | null>;
+  delivery: Generated<string | null>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  finished_at: NullableTimestamp;
+}
+
+export interface IntegrationAlertsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  provider: string;
+  failures: number;
+  last_error: string | null;
+  opened_at: Timestamp;
+  closed_at: NullableTimestamp;
+}
+
+export interface NotificationSettingsTable {
+  tenant_id: string;
+  sender_name: string | null;
+  reply_to: string | null;
+  rules: Json;
+  updated_by: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
 export interface Database {
+  notification_settings: NotificationSettingsTable;
+  integration_credentials: IntegrationCredentialsTable;
+  integration_messages: IntegrationMessagesTable;
+  integration_alerts: IntegrationAlertsTable;
   subscription_plans: SubscriptionPlansTable;
   plan_prices: PlanPricesTable;
   plan_entitlements: PlanEntitlementsTable;
@@ -1640,6 +1813,12 @@ export interface Database {
   cash_movements: CashMovementsTable;
   payments: PaymentsTable;
   refunds: RefundsTable;
+  online_payments: OnlinePaymentsTable;
+  online_payment_events: OnlinePaymentEventsTable;
+  online_refunds: OnlineRefundsTable;
+  external_orders: ExternalOrdersTable;
+  external_order_events: ExternalOrderEventsTable;
+  external_item_links: ExternalItemLinksTable;
   bill_prints: BillPrintsTable;
   printers: PrintersTable;
   dining_tables: DiningTablesTable;

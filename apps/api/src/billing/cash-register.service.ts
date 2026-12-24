@@ -330,6 +330,7 @@ export class CashRegisterService {
         cash: of('cash'),
         card: of('card'),
         upi: of('upi'),
+        online: of('online'),
         payments: taken.reduce((n, t) => n + Number(t.count), 0),
       },
       movements: movements.map((m) => ({

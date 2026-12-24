@@ -21,12 +21,16 @@ Not released yet. This is what the version contains as of 22 December 2026.
 - **Recipes:** recipes for dishes, sizes, add-ons and preparations with versions; automatic stock deduction on every bill; cost and food cost %; substitutes; profit by dish; expected against actual consumption.
 - **Purchasing:** suppliers, purchase requests, purchase orders with approval, sent as a PDF.
 
+- **Connections:** the owner enters the restaurant's own keys for a payment gateway, SMS, WhatsApp and delivery apps; they are stored encrypted. Every message to and from an outside service is logged, retried when it fails, and can be sent again by hand.
+- **Customers pay online:** a payment link and QR code for a bill, paid on the customer's phone; failed payments can be retried; managers refund online payments. **Test mode only: no gateway is connected yet.**
+- **Messages to customers:** order confirmed, order ready and payment receipt by email; SMS and WhatsApp are ready but in test mode until providers are chosen.
+- **Delivery apps:** orders from an app arrive in the order list and kitchen with the app's name. Tried with a demo app; **Swiggy and Zomato need partner access first.**
+
 ### Known problems and limits
 
 - Reports and the dashboard figures are not built yet.
 - Goods cannot yet be received against a purchase order; they are recorded as a purchase.
-- No online payment gateway; UPI and card payments are recorded by the cashier.
+- No real payment gateway, SMS, WhatsApp or delivery app is connected yet; these work in test mode only. UPI and card payments are recorded by the cashier.
 - The POS needs an internet connection.
-- Alerts are shown inside the application only; no SMS or WhatsApp.
 - Composition-scheme GST is handled on bills but not in stock valuation.
 - The web app does not yet send a full Content-Security-Policy (see the security review, finding 6).

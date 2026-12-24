@@ -148,6 +148,8 @@ export const kitchenTicketSchema = z.object({
     id: z.uuid(),
     number: z.number().int(),
     orderType: channelSchema,
+    /** The delivery app the order came from, by name; null otherwise. */
+    source: z.string().nullable(),
     tableName: z.string().nullable(),
     priority: z.enum(['normal', 'urgent']),
     waiterId: z.uuid().nullable(),

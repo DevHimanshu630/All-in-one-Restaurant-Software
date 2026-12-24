@@ -128,7 +128,7 @@ function TicketCard({
             )}
           </p>
           <p className="text-sm opacity-90">
-            KOT #{ticket.number} · Order #{ticket.order.number} · {CHANNEL_LABELS[ticket.order.orderType]}
+            KOT #{ticket.number} · Order #{ticket.order.number} · {ticket.order.source ?? CHANNEL_LABELS[ticket.order.orderType]}
           </p>
         </div>
         <div className="shrink-0 text-right">
