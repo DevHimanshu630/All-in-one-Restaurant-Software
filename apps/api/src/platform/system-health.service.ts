@@ -23,6 +23,12 @@ const JOBS = [
     lateAfterMs: 5 * 60_000,
   },
   {
+    name: 'integration_messages',
+    label: 'Messages to outside services',
+    every: 'Every 5 seconds',
+    lateAfterMs: 5 * 60_000,
+  },
+  {
     name: 'subscriptions',
     label: 'Trials, renewals and grace periods',
     every: 'Every hour',

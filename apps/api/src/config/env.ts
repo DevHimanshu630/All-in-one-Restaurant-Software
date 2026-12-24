@@ -59,6 +59,19 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  // The key that encrypts the keys restaurants store for outside services
+  // (payment gateway, SMS and so on). 32 random bytes as base64:
+  //   openssl rand -base64 32
+  // Keep it in the secret manager, never in the database. Without it those
+  // stored keys cannot be read. Required in production.
+  CREDENTIALS_KEY: z
+    .string()
+    .optional()
+    .transform((v) => v || undefined)
+    .refine((v) => v === undefined || Buffer.from(v, 'base64').length === 32, {
+      error:
+        'CREDENTIALS_KEY must be 32 bytes as base64 (openssl rand -base64 32).',
+    }),
   // How restaurants pay for their subscription.
   //   test: a built-in stand-in for a gateway, for development and for the
   //         team's server. It takes no real money.

@@ -1593,7 +1593,59 @@ export interface SubscriptionRemindersTable {
   sent_at: Timestamp;
 }
 
+export type IntegrationMessageStatus =
+  'queued' | 'succeeded' | 'failed' | 'gave_up' | 'blocked' | 'ignored';
+
+export interface IntegrationCredentialsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string | null;
+  provider: string;
+  secret: string;
+  hints: Json;
+  settings: Json;
+  status: Generated<'active' | 'disabled'>;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface IntegrationMessagesTable {
+  id: Generated<string>;
+  tenant_id: string;
+  outlet_id: string | null;
+  provider: string;
+  direction: 'in' | 'out';
+  kind: string;
+  status: IntegrationMessageStatus;
+  summary: string | null;
+  error: string | null;
+  attempts: Generated<number>;
+  next_attempt_at: NullableTimestamp;
+  idempotency_key: string | null;
+  payload: Json;
+  subject_type: string | null;
+  subject_id: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  finished_at: NullableTimestamp;
+}
+
+export interface IntegrationAlertsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  provider: string;
+  failures: number;
+  last_error: string | null;
+  opened_at: Timestamp;
+  closed_at: NullableTimestamp;
+}
+
 export interface Database {
+  integration_credentials: IntegrationCredentialsTable;
+  integration_messages: IntegrationMessagesTable;
+  integration_alerts: IntegrationAlertsTable;
   subscription_plans: SubscriptionPlansTable;
   plan_prices: PlanPricesTable;
   plan_entitlements: PlanEntitlementsTable;

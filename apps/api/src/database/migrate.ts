@@ -173,6 +173,14 @@ async function protectPlatformTables(db: Kysely<unknown>): Promise<void> {
         db,
       );
   }
+  // The record of calls to outside services, and the alerts about them, are
+  // written by the integration services only. The restaurant account reads.
+  for (const table of ['integration_messages', 'integration_alerts']) {
+    if (await exists(table))
+      await sql`revoke insert, update, delete, truncate on ${sql.table(table)} from ${sql.id(app)}`.execute(
+        db,
+      );
+  }
   // What happened and what was charged can only be added to.
   for (const table of ['subscription_events']) {
     if (await exists(table))

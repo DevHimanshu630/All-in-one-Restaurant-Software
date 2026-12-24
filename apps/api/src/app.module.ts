@@ -7,6 +7,7 @@ import { CacheModule } from './cache/cache.module.js';
 import { ConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
+import { IntegrationsModule } from './integrations/integrations.module.js';
 import { InventoryModule } from './inventory/inventory.module.js';
 import { PlatformCoreModule } from './platform/platform-core.module.js';
 import { PlatformModule } from './platform/platform.module.js';
@@ -58,6 +59,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     PurchasingModule,
     PlatformModule,
     SubscriptionsModule,
+    IntegrationsModule,
   ],
 })
 export class AppModule {}
